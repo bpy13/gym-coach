@@ -39,6 +39,11 @@ Read these before substantial changes:
   mid-workout: the script refuses when his last message is under 15 minutes old (`-Force`
   overrides; the `chat` table shows his last message). A bot started by hand holds the lock, so
   the task's start then exits 1.
+- Watcher: the scheduled task `gym-coach-watch` runs `tools\watch-gym-coach.ps1` every 5 minutes
+  and at log-on; if the process in `data\bot.pid` is gone it calls the restart script with
+  `-Force` and logs one line (alive / restarted) to `data\watch.log`. Register it with
+  `powershell -NoProfile -File tools\register-gym-coach-watch.ps1`; stop and remove it with the
+  same command plus `-Remove` (or `Disable-ScheduledTask gym-coach-watch` to pause it).
 - Data is in `data/gym.db`: sets, meals, body numbers, cardio, the full chat (`chat`, kept for
   good) and a `trace` row per message (what the bot understood, seconds per step). Telegram does
   not let a bot read old messages, so this table is the only record of what he typed.

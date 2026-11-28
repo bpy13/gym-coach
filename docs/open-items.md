@@ -14,7 +14,8 @@ here; a limit or trap we live with goes in `known-issues.md`. Each item in one p
 ## Pending work
 - Nothing restarts a dead bot (telegram-bot skill, rule 17): only the logon trigger starts
   `gym-coach-bot`; no repeat trigger or watcher checks it every 15 minutes. Found in Task R2
-  (2026-11-28); `tools\restart-gym-coach.ps1` exists for a watcher to call.
+  (2026-11-28); `tools\restart-gym-coach.ps1` exists for a watcher to call. Task R3 wrote the watcher
+  (`tools\watch-gym-coach.ps1`); the scheduled task still has to be registered (inbox).
 - Weekly review (milestone 3) must read the `cardio` table (jogs: minutes, distance, pace,
   heart rate) as well as sets and body numbers; today only the daily summary and the coach read
   it (said to Brian on 2026-11-23: "the weekly review isn't built yet").
