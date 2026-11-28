@@ -7,6 +7,7 @@
 - Example: open PowerShell and run `powershell -NoProfile -File C:\Users\brian\OneDrive\Documents\workspace\repo\gym-coach\tools\register-gym-coach-watch.ps1`. It prints "Registered task gym-coach-watch". To remove it later, add `-Remove` to the same command.
 - Why it matters: without the task, nothing restarts a dead bot. After you reply, a later run stops the bot on purpose once to check that the watcher brings it back, so the bot is off for up to 5 minutes then.
 - Options: **Default:** you run the command and reply "registered"; the live test runs when you are not mid-workout. Or say "skip the live test" and the task is ticked on the tests alone.
+- Card sent 2026-11-29 (in chat, with the command).
 
 **Can you send the bot one real meal photo and tell me if its estimate looked reasonable?** (from slot 1, 2026-11-16, plan Task 16, live check of meals)
 - What it is: the bot can now estimate calories and protein from a photo of a meal and keep a running total for the day. It has only been tested with fake data, so it needs one real photo.
