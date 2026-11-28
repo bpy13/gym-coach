@@ -13,7 +13,12 @@ log = logging.getLogger(__name__)
 MAX_MESSAGE_CHARS = 4000
 MAX_PHOTO_EDGE = 1280
 POLL_TIMEOUT_S = 50
-RETRY_PAUSE_S = 5.0
+# A failing long poll waits longer each time it fails in a row (the shared telegram-bot
+# skill, rule 11); one good poll starts again from the first pause.
+POLL_PAUSES_S = (5, 10, 20, 40, 60)
+# The kinds of message the bot names, so a sticker or voice note gets a fitting reply.
+OTHER_KINDS = ("voice", "audio", "video_note", "video", "animation", "sticker", "document",
+               "location", "contact", "poll")
 # A send that could not connect is tried again after these pauses (4 tries in all). Only
 # errors raised before the request left this PC are retried, so Telegram never gets it twice.
 SEND_PAUSES_S = (1, 3, 8)
@@ -47,6 +52,15 @@ class Incoming:
     text: str | None = None
     photo_file_id: str | None = None
     caption: str | None = None
+    kind: str = "text"  # "text", "photo", or one of OTHER_KINDS ("other" if none fits)
+
+
+def message_kind(msg: dict) -> str:
+    if msg.get("photo"):
+        return "photo"
+    if "text" in msg:
+        return "text"
+    return next((k for k in OTHER_KINDS if k in msg), "other")
 
 
 def pick_photo(sizes: list[dict]) -> str | None:
@@ -91,7 +105,8 @@ class TelegramClient:
         self._on_pair = on_pair
         self._http = client or new_http_client()
         self._sleep = sleep
-        self.offset = offset  # next update_id to ask for; the caller may persist it
+        self.offset = offset  # next update_id to ask for; the caller persists it
+        self._poll_failures = 0
 
     def _url(self, method: str) -> str:
         return f"https://api.telegram.org/bot{self._token}/{method}"
@@ -133,16 +148,20 @@ class TelegramClient:
         return data["result"]
 
     def get_updates(self) -> list[Incoming]:
-        """One long poll. A network error is logged, followed by a pause, and gives []."""
+        """One long poll. A network error is logged, followed by a pause that grows while the
+        errors go on (POLL_PAUSES_S), and gives []."""
         payload: dict = {"timeout": POLL_TIMEOUT_S, "allowed_updates": ["message"]}
         if self.offset is not None:
             payload["offset"] = self.offset
         try:
             raw = self._call("getUpdates", payload, retry=False)  # the poll loop retries
         except TelegramError as exc:
-            log.warning("%s; retrying after a pause", exc)
-            self._sleep(RETRY_PAUSE_S)
+            pause = POLL_PAUSES_S[min(self._poll_failures, len(POLL_PAUSES_S) - 1)]
+            self._poll_failures += 1
+            log.warning("%s; retrying in %g s", exc, pause)
+            self._sleep(pause)
             return []
+        self._poll_failures = 0
         out: list[Incoming] = []
         for upd in raw:
             self.offset = upd["update_id"] + 1
@@ -158,6 +177,7 @@ class TelegramClient:
                 log.info("owner paired")
                 self.send_message(msg["chat"]["id"], PAIRED_REPLY)
             if sender is None or sender != self._allowed:
+                log.info("dropped a message from another sender")
                 continue
             out.append(
                 Incoming(
@@ -166,6 +186,7 @@ class TelegramClient:
                     text=msg.get("text"),
                     photo_file_id=pick_photo(msg.get("photo", [])),
                     caption=msg.get("caption"),
+                    kind=message_kind(msg),
                 )
             )
         return out

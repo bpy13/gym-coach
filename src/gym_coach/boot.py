@@ -41,6 +41,13 @@ class InstanceLock:
             fh.close()
             raise AlreadyRunning(str(self.path)) from None
         self._fh = fh
+        # The lock file's locked byte cannot be read by another process on Windows, so the
+        # process id goes in a file beside it, for tools/restart-gym-coach.ps1.
+        self.pid_path.write_text(str(os.getpid()), encoding="ascii")
+
+    @property
+    def pid_path(self) -> Path:
+        return self.path.with_name("bot.pid")
 
     def release(self) -> None:
         if self._fh:

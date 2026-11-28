@@ -20,7 +20,7 @@ Read these before substantial changes:
 - Python 3.12, conda env `gym-coach` (python-env skill).
 - Install: `conda env create -f environment.yml`, then
   `conda run -n gym-coach pip install -e ".[dev]"`
-- Run: `conda run -n gym-coach python -m gym_coach` (a second copy exits at once; log `dataot.log`)
+- Run: `conda run -n gym-coach python -m gym_coach` (a second copy exits at once; log `data\bot.log`)
 - Tests: `conda run -n gym-coach python -m pytest -q`
 - Lint: `conda run -n gym-coach ruff check .`
 
@@ -32,10 +32,13 @@ Read these before substantial changes:
 
 ## The live bot (learned in Brian's chat session, 2026-11-17 to 2026-11-23)
 - The bot runs on this PC all the time, started by the scheduled task `gym-coach-bot`. Restart
-  it with `Stop-ScheduledTask gym-coach-bot` then `Start-ScheduledTask gym-coach-bot`, never as
-  your own child process, and read `dataot.log` afterwards ("bot started", no traceback). Do it
-  when code changes, but not while Brian is mid-workout (the log and `chat` table show his last
-  message). A bot started by hand holds the lock, so the task's start then exits 1.
+  it with `powershell -NoProfile -File tools\restart-gym-coach.ps1`, never as your own child
+  process: it stops the task, ends the process in `data\bot.pid` (and any other `-m gym_coach`
+  python), starts the task, waits for "bot started" in `data\bot.log` and watches it 3 minutes
+  for a traceback (exit 0 = serving cleanly). Do it when code changes, but not while Brian is
+  mid-workout: the script refuses when his last message is under 15 minutes old (`-Force`
+  overrides; the `chat` table shows his last message). A bot started by hand holds the lock, so
+  the task's start then exits 1.
 - Data is in `data/gym.db`: sets, meals, body numbers, cardio, the full chat (`chat`, kept for
   good) and a `trace` row per message (what the bot understood, seconds per step). Telegram does
   not let a bot read old messages, so this table is the only record of what he typed.

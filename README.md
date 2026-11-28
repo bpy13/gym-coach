@@ -26,6 +26,9 @@ It answers only the one Telegram account you allow.
   `gym-coach-bot`, which starts `pythonw.exe -m gym_coach` directly (no powershell or console
   in between), so `Stop-ScheduledTask gym-coach-bot` really ends the bot. If you registered the
   task with an older version of the script, run it again.
+- Restart the bot: `powershell -NoProfile -File tools\restart-gym-coach.ps1`. It ends the
+  running bot, starts the task again and checks the log for 3 minutes; it refuses while you are
+  messaging the bot (a message in the last 15 minutes) unless you add `-Force`.
 
 - Machine photos: each session message (and the first session of a proposal) is preceded by one
   album with the photo of each exercise's machine, taken from the photo ids in

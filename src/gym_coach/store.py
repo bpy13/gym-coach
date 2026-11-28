@@ -236,8 +236,9 @@ class Store:
         with self._lock:
             return int(self._db.execute("SELECT COALESCE(MAX(id),0) FROM chat").fetchone()[0])
 
-    def undelivered_texts(self, since) -> list[dict]:
-        """Outgoing text messages from `since` (ISO) on that never reached Telegram."""
+    def undelivered_texts(self, since: str = "") -> list[dict]:
+        """Outgoing text messages from `since` (ISO; default: any day) that never reached
+        Telegram."""
         return self._rows("SELECT * FROM chat WHERE direction='out' AND kind='text'"
                           " AND delivered=0 AND timestamp>=? ORDER BY id", (since,))
 

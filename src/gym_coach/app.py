@@ -24,6 +24,19 @@ RESTART_PAUSE_S = 30.0
 LATE = "(late) "
 TYPING_EVERY_S = 4.0  # "typing" is sent again this often until the reply (Task 14i)
 PHOTO_FAILED ="I could not fetch that photo from Telegram. Please send it again."
+OFFSET_KEY = "telegram_offset"  # next Telegram update to ask for, saved after each message
+EXAMPLE = 'chest press 35 kg 10 10 8'
+# A message the bot cannot read still gets a next step (telegram-bot skill, rule 2)
+LISTEN = ("I can't listen to voice notes or videos yet. Please type it instead, e.g. "
+          f'"{EXAMPLE}", or say "start" to begin today\'s workout.')
+NOT_TEXT = {
+    "voice": LISTEN, "audio": LISTEN, "video_note": LISTEN, "video": LISTEN,
+    "sticker": (f'Got your sticker. To log a set, type it like "{EXAMPLE}"; say "start" to '
+                "begin today's workout, or send /today to see it."),
+}
+NOT_TEXT["animation"] = NOT_TEXT["sticker"]
+OTHER = ("I can't open that kind of message. Please type it, e.g. "
+         f'"{EXAMPLE}", or send a photo (a meal, a machine, or a running app summary).')
 
 
 class App:
@@ -142,12 +155,14 @@ class App:
             self._count[1] += len(images)
 
     def _send_late(self, chat_id: int) -> None:
-        """Today's texts that never reached Telegram, oldest first, each marked (late).
+        """Texts that never reached Telegram, from any day (so also after a restart), oldest
+        first, each marked "(late)", or "(late, from Mon 16 Nov)" when from an earlier day.
         Stops at the first failure; the rest wait for the next send."""
-        today = self._now().astimezone(HK).date().isoformat()
-        for row in self.store.undelivered_texts(today):
+        today = self._now().astimezone(HK).date()
+        for row in self.store.undelivered_texts():
             try:
-                self.telegram.send_message(chat_id, LATE + row["text"])
+                self.telegram.send_message(chat_id, late_mark(row["timestamp"], today)
+                                           + row["text"])
             except TelegramError:
                 log.warning("late reply still not sent; kept for the next send")
                 return
@@ -182,8 +197,10 @@ class App:
             return
         text = (incoming.text or "").strip()
         if not text:
-            self._record_in(received, "[not text]")
-            self._reply(incoming.chat_id, "I can only read text for now.")
+            kind = getattr(incoming, "kind", "other")
+            self._record_in(received, f"[{kind}]")
+            self.router.understood = f"not text: {kind}"
+            self._reply(incoming.chat_id, NOT_TEXT.get(kind, OTHER))
             return
         try:  # recorded after the router read it, so its chat lines end before this one
             reply = self.router.handle(text)
@@ -227,11 +244,22 @@ class App:
                                              (today + timedelta(days=21)).isoformat()))
 
     def poll_once(self) -> None:
+        """Handle each new message, then save the next offset, so a restart never handles a
+        message twice (telegram-bot skill, rule 12). A message that failed is not retried."""
         for incoming in self.telegram.get_updates():
             try:
                 self.handle(incoming)
             except Exception:
                 log.exception("handling a message failed")
+            self._save_offset(incoming.update_id + 1)
+        offset = getattr(self.telegram, "offset", None)
+        if offset is not None:  # also past messages the client dropped
+            self._save_offset(offset)
+
+    def _save_offset(self, offset: int) -> None:
+        saved = self.store.get(OFFSET_KEY)
+        if saved is None or int(saved) < offset:
+            self.store.set(OFFSET_KEY, str(offset))
 
     def send_parts(self, chat_id: int, parts) -> None:
         """Each part is (text, images): pictures with the text as their one caption, or the
@@ -257,6 +285,17 @@ class App:
             self._text(chat, text, kind="scheduled", reply_markup=reply_markup)
         else:
             log.warning("no chat known yet; message not sent")
+
+
+def late_mark(timestamp: str, today) -> str:
+    """ "(late) " for a text from today, "(late, from Mon 16 Nov) " for an earlier one."""
+    try:
+        day = datetime.fromisoformat(timestamp).astimezone(HK)
+    except (TypeError, ValueError):
+        return LATE
+    if day.date() >= today:
+        return LATE
+    return f"(late, from {day:%a} {day.day} {day:%b}) "
 
 
 def run_forever(app: App, scheduler: Scheduler, should_stop=lambda: False,
@@ -286,8 +325,10 @@ def build(config: Config) -> tuple[App, Scheduler, Store]:
     owner = config.telegram_allowed_user_id
     if owner is None and store.get("owner_id"):
         owner = int(store.get("owner_id"))
+    saved = store.get(OFFSET_KEY)
     telegram = TelegramClient(config.telegram_bot_token, owner,
-                              on_pair=lambda uid: store.set("owner_id", str(uid)))
+                              on_pair=lambda uid: store.set("owner_id", str(uid)),
+                              offset=int(saved) if saved else None)
     def parts_for(session, closing=True):
         return session_parts(session, photos_dir=Path(config.photos_dir),
                              illustrations=illustrations, closing=closing,

@@ -66,9 +66,12 @@ def test_weight_and_waist_store_one_row(store):
 
 
 def test_far_weight_is_questioned_before_storing(store):
-    router, _ = make(store, [body(81.6, 91)])  # example profile is 70 kg
+    router, fake = make(store, [body(81.6, 91)])  # example profile is 70 kg
     reply = router.handle("81.6 kg, waist 91")
-    assert "Not saved" in reply and "ask him" in reply
+    result = str(fake.calls[-1]["messages"][-1]["content"])  # what the tool told the model
+    assert "Not saved" in result and "ask him" in result
+    # the model wrote no text here: he gets a question, never the tool's note (Task R2)
+    assert "ask him" not in reply and reply.rstrip().endswith("?")
     assert store.body_entries() == []
 
 

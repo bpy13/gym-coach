@@ -22,6 +22,9 @@ from gym_coach.messages import (
 PENDING_CHANGE = "pending:plan_change"  # a future-week change kept for the next /propose
 CHAT_LINES = 12  # today's chat lines each model call sees outside a workout (Task 14g)
 START_WORDS = {"start", "start workout", "start session"}  # open a workout (Task 14i)
+# The model wrote no reply and saved nothing: ask one question, never a dead end (R2)
+NO_REPLY = ('I did not catch that. Is it a set to log (e.g. "chest press 35 kg 10 10 8"), '
+            "a meal, or a question for me?")
 FINISH_BUTTON = "finish session"  # the button shown after the last exercise (Task 14j)
 FINISH_KEYBOARD = {"keyboard": [[{"text": "Finish session"}]], "resize_keyboard": True}
 REMOVE_KEYBOARD = {"remove_keyboard": True}
@@ -100,7 +103,8 @@ class Router:
             return f"Sorry, I could not do that ({exc}). Please try again."
         except Exception as exc:  # noqa: BLE001 - an SDK or network failure of a model call
             self.error = f"{type(exc).__name__}: {exc}"[:300]
-            return "Sorry, I could not reach the coach just now. Please try again."
+            return ("Sorry, I could not reach the coach just now, so nothing is saved. Please "
+                    "send it again in a minute; /today still works.")
 
     def _ceiling_text(self) -> str:
         return (f"This month's US${self.claude.ceiling_usd:g} limit on AI calls is reached. "
@@ -159,7 +163,8 @@ class Router:
                      + "\n".join(dict.fromkeys(coach.done)))
         finally:
             self.understood = json.dumps(coach.calls, ensure_ascii=False)
-        reply = reply or coach.last_result or "Sorry, I have no answer to that."
+        if not reply:  # the model wrote nothing: what was saved, else one question
+            reply = "\n".join(dict.fromkeys(coach.done)) or NO_REPLY
         tail, self.tail = self.tail, []
         return "\n\n".join([reply, *(t for _, t in tail)])
 

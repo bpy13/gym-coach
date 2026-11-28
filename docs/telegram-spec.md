@@ -4,8 +4,8 @@ What this app's bot does, in its own terms. The shared rules are in the `telegra
 this file says how this app applies them. Keep it current: a change to the bot's commands,
 intents or replies updates this file in the same commit.
 
-Written 2026-11-28 from a read-only survey of the code at commit f496d13. It describes
-what the bot does today, not what it should do.
+Written 2026-11-28 from a read-only survey of the code at commit f496d13; updated the same
+day for Task R2 (the gap fixes). It describes what the bot does today.
 
 ## Purpose and direction
 - A personal gym coach for one person. It sends the day's session, logs the sets, cardio,
@@ -21,8 +21,8 @@ what the bot does today, not what it should do.
   the first private-chat sender pairs and is stored in the database `kv` row `owner_id`
   (`telegram.py` `get_updates`, `app.py` `build`). The setting wins over the stored owner.
 - On pairing it replies "Paired with this account. I will answer only you."
-- Messages from anyone else: dropped silently, with no reply and no log line
-  (`telegram.py` `get_updates`, `continue`). Group messages never pair.
+- Messages from anyone else: dropped with no reply; `data/bot.log` gets "dropped a message
+  from another sender" (no text, no id) (`telegram.py` `get_updates`). Group messages never pair.
 - Languages people write in: English only. The coach prompt says "English only, weights in kg"
   (`coach.py` `SYSTEM`); decisions.md "Messages are in English; weights in kg".
 
@@ -59,11 +59,20 @@ valid choices). Examples are from the README, the coach prompt and decisions.md.
 | Future plan change | "less legs next week" | note in `kv` (`note_plan_change`) or a revised week (`revise_proposed_week`) | says it is kept or revised |
 | Start / finish / skip | "let's begin", "finish", "end", "skip today" | workout markers (`start_workout`, `finish_workout`, `skip_today`) | warm-up, summary, or skip confirmation |
 | Correction of the last saved item | "x12, typo", "that was 37.5"; "it was 7 km"; "that meal was about 600 kcal" | `fix_set`, `remove_set`, `fix_cardio`, `correct_meal`; earlier days `fix_past_set` (only once he names the set and numbers) | "Fixed: Lat pulldown set 2 from 35 kg x 10 to 35 kg x 12" |
-| Fallback (Claude call) | anything else | nothing unless a tool runs | the coach's own reply. If the model returns no text: the last tool result, else "Sorry, I have no answer to that." |
+| Fallback (Claude call) | anything else | nothing unless a tool runs | the coach's own reply. If the model returns no text: the lines of what was saved, else one question: "I did not catch that. Is it a set to log (e.g. "chest press 35 kg 10 10 8"), a meal, or a question for me?" |
 
-Other replies with no model call (`app.py` `_handle`): a sticker or other non-text, non-photo
-message gets "I can only read text for now."; a photo Telegram will not hand over gets
-"I could not fetch that photo from Telegram. Please send it again."
+Other replies with no model call (`app.py` `_handle`, `NOT_TEXT`), each with a next step:
+- voice note, audio, video, round video: "I can't listen to voice notes or videos yet. Please
+  type it instead, e.g. "chest press 35 kg 10 10 8", or say "start" to begin today's workout."
+- sticker or GIF: "Got your sticker. To log a set, type it like "chest press 35 kg 10 10 8"; say
+  "start" to begin today's workout, or send /today to see it."
+- anything else (file, location, contact, poll): "I can't open that kind of message. Please type
+  it, e.g. "chest press 35 kg 10 10 8", or send a photo (a meal, a machine, or a running app
+  summary)."
+- a photo Telegram will not hand over: "I could not fetch that photo from Telegram. Please send
+  it again."
+- the model unreachable (nothing saved): "Sorry, I could not reach the coach just now, so nothing
+  is saved. Please send it again in a minute; /today still works."
 
 ## App-specific rules
 - A photo during an open workout is never a meal; it is a workout question : photo of a plate
@@ -101,7 +110,7 @@ the marker is set after the send, so a crash may repeat a message but never lose
 | Monday at `SESSION_TIME` | "Weekly check-in: what is your body weight today? Reply like "81.6 kg"." | the owner |
 | 21:00 | nothing sent: silently marks a day with sets as done and closes an open workout | n/a |
 | first pairing | "Paired with this account. I will answer only you." | the new owner |
-| next successful send of the same day | each undelivered reply, prefixed "(late) " | the owner |
+| next successful send, any day (also after a restart) | each undelivered reply, prefixed "(late) ", or "(late, from Mon 16 Nov) " when from an earlier day | the owner |
 
 Settings `REVIEW_TIME` and `BODY_PROMPT_TIME` exist in `config.py` but nothing reads them; the
 Sunday weekly review is not built (open-items.md, "Weekly review (milestone 3)").
@@ -110,17 +119,23 @@ Sunday weekly review is not built (open-items.md, "Weekly review (milestone 3)")
 - How it runs: one long-running process. The main thread long-polls `getUpdates` (50 s); a
   daemon thread runs the scheduler every 60 s (`app.py` `run_forever`). One instance at a time
   through the lock file `data/bot.lock` (`boot.py` `InstanceLock`); a second copy exits 1.
+  The process id goes in `data/bot.pid` (Windows will not let another process read the locked
+  lock file).
   Scheduled task name: `gym-coach-bot`, a logon task that starts `pythonw.exe -m gym_coach`
   directly at priority 4 (`scripts/install-logon-task.ps1`).
-- Restart: no restart script. `Stop-ScheduledTask gym-coach-bot`, confirm no `pythonw` runs
-  `-m gym_coach`, `Start-ScheduledTask gym-coach-bot`; then check `data/bot.log` shows
-  "starting (pid N)" then "bot started" and no traceback (CLAUDE.md "The live bot"; plan Task
-  9h). Not while he is mid-workout (check the last `chat` row). Never as a worker's child.
-- Offset and outbox: the update offset is kept in memory only (`TelegramClient.offset`; nothing
-  saves it, although plan Task 2 named `kv` for it). Unsent replies are `chat` rows with
-  `delivered = 0` in `data/gym.db`; `app.py` `_send_late` resends today's ones, marked
-  "(late)", before the next send. Earlier days' unsent replies are never resent. A failed
-  scheduled message is not marked sent, so the next scheduler minute retries it.
+- Restart: `powershell -NoProfile -File tools\restart-gym-coach.ps1`. It refuses when his last
+  message ("received" in the log) is under 15 minutes old (`-Force` overrides), stops the task,
+  ends the process in `data/bot.pid` and any other python running `-m gym_coach`, starts the
+  task, waits up to 120 s for "bot started", then watches the log 180 s (`-WatchSeconds`) for a
+  traceback or ERROR line and checks the process stays alive. Exit 0 only when it serves
+  cleanly. Never as a worker's child.
+- Offset and outbox: after each message is handled (or fails), the next update offset is saved
+  in the `kv` row `telegram_offset` (`app.py` `poll_once`), and a start asks Telegram from it,
+  so a restart never handles a message twice. A message whose handling raised is not retried.
+  Unsent replies are `chat` rows with `delivered = 0` in `data/gym.db`; `app.py` `_send_late`
+  resends them from any day, oldest first, before the next send: "(late) " for today's, "(late,
+  from Mon 16 Nov) " for an earlier day's. A failed scheduled message is not marked sent, so the
+  next scheduler minute retries it.
 
 ## Logging
 - Log file: `data/bot.log` (rotating, 500 kB x 3; `boot.py` `setup_logging`). Per message:
@@ -131,7 +146,7 @@ Sunday weekly review is not built (open-items.md, "Weekly review (milestone 3)")
   delivered flag) and `trace` (one row per incoming message: what was understood, i.e.
   "local" or the tool calls as JSON, each model call's seconds and reply, seconds to the reply,
   error, exercise shown after). `scripts/show_chat.py --day YYYY-MM-DD` prints a day.
-- Dropped messages from other senders are not logged.
+- Dropped messages from other senders: one log line each, without text or sender id.
 
 ## Network
 - Kept HTTPS connection, 30 s idle expiry, at most 2 (`telegram.py` `new_http_client`).
@@ -140,7 +155,9 @@ Sunday weekly review is not built (open-items.md, "Weekly review (milestone 3)")
 - Sends (text, photo, album, file download): 4 tries, pauses 1, 3, 8 s, only on
   `ConnectError`, `ConnectTimeout`, `PoolTimeout` (the request never left the PC), so Telegram
   never gets a send twice. Other HTTP errors fail at once.
-- Long poll: no retry inside the call; a failure logs a warning, pauses 5 s, and polls again.
+- Long poll: no retry inside the call; a failure logs a warning and pauses before the next poll,
+  longer each failure in a row: 5, 10, 20, 40, then 60 s; one good poll resets it
+  (`telegram.py` `POLL_PAUSES_S`).
 - Timeouts: connect 10 s, read 60 s (poll 50 s + 10), write 10 s, pool 10 s.
 - Any unexpected error in the poll loop: logged, 30 s pause, loop goes on.
 
@@ -159,34 +176,32 @@ Sunday weekly review is not built (open-items.md, "Weekly review (milestone 3)")
   money and checks month cost plus `--max-cost` (default US$0.50) first.
 
 ## Gaps against the skill's rules
-- Rule 1, one reply saying what was understood: mostly met (the prompt says
-  "always state the numbers you logged"; failures after a save list what was saved). But a
-  move-on reply can come as several messages (reply, then exercise card), and a model reply
-  with no text falls back to the raw last tool result.
-- Rule 2, free text never dead-ends: the fallback is a
-  tool-use conversation, so saves have strict shapes, but the final reply is free text. Dead
-  ends remain: "Sorry, I have no answer to that.", "Sorry, I could not reach the coach just
-  now. Please try again.", and "I can only read text for now." for stickers or voice.
+Surveyed 2026-11-28 (commit f496d13); fixed in Task R2 the same day unless marked open.
+- Rule 1, one reply saying what was understood: fixed. A model reply with no text now lists
+  what was saved, or asks one question; it never shows a raw tool result. A move-on reply is
+  still followed by the exercise card, which the skill allows (extras follow the reply).
+- Rule 2, free text never dead-ends: fixed. Stickers, voice notes, videos, files and the rest
+  get a reply with a next step (see "Other replies"); "Sorry, I have no answer to that." is
+  gone; the model-unreachable reply says nothing is saved and what to do.
 - Rule 3, corrections to the last saved item: met (`fix_set`, `remove_set`, `fix_cardio`,
   `correct_meal`, `fix_past_set`). Only meals and cardio target "the last" entry by code;
-  sets rely on the model picking the set.
-- Rule 6, local record of message, reply and branch: met in `data/gym.db`
-  (`chat` + `trace`); `data/bot.log` has receipt and reply lines but no handling branch.
-  Messages from other senders are dropped with no log line.
-- Rules 10–11, kept connection and send retries: met for sends (kept connection, 4 tries on connect
-  errors). The long poll has no backoff beyond a fixed 5 s pause.
-- Rule 12, persisted offset and outbox: offset NOT persisted (memory only; the plan
-  said `kv`). After a restart, Telegram re-delivers any update not yet confirmed, so a message
-  handled just before a stop can be handled twice (a set logged twice; inferred, not seen in
-  the docs). Outbox exists (`chat.delivered`), but only for the same day; older unsent
-  replies are dropped.
-- Rule 16, restart script, then check the log: met in CLAUDE.md and plan Task 9h.
-  No restart script exists. CLAUDE.md names the log as `data` + backspace + `ot.log` (a
-  mangled `\b`); README has the right path `data\bot.log`.
+  sets rely on the model picking the set (open, by design: the model sees the numbered sets).
+- Rule 6, local record of message, reply and branch: met in `data/gym.db` (`chat` + `trace`;
+  a non-text message's trace says "not text: <kind>"). Messages from other senders now leave a
+  log line.
+- Rules 10-11, kept connection, send retries, long-poll backoff: fixed. The long poll backs off
+  5, 10, 20, 40, 60 s on repeated errors and resets after a good poll.
+- Rule 12, persisted offset and outbox: fixed. The offset is saved in `kv` after each message;
+  unsent replies from any day go out with the next send, marked late with their day.
+- Rule 16, restart script, then check the log: fixed. `tools\restart-gym-coach.ps1`; the
+  mangled log path in CLAUDE.md now reads `data\bot.log`.
+- Rule 17, something restarts a dead bot: open. Only the logon trigger starts it; no watcher
+  checks it every 15 minutes. Not in the survey's list; for the orchestrator to schedule.
 - Rule 18, cost ledger and ceiling: met (`api_calls`, monthly US$5 ceiling checked per round).
   The ceiling is monthly, not daily.
 - Rule 19, no test messages to real people: met. Tests use `FakeTelegram` and `FakeClaude`
   (`tests/fakes.py`); the other-sender check was done in tests, not with a second account
   (known-issues.md, Task 11).
+- Rule 20, a test per free-text example in the spec: not checked here (open).
 
-None of these gaps is in `docs/open-items.md` yet.
+Tests for the fixes: `tests/test_r2.py`.

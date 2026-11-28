@@ -131,12 +131,7 @@ def test_scheduler_message_also_flushes_late_reply(store):
     assert tg.sent[-1][1] == "Weekly check-in"
 
 
-def test_late_reply_from_a_previous_day_is_not_sent(store):
-    store.add_chat("2026-11-16T17:00:00+08:00", "out", "yesterday", delivered=False)
-    tg = FakeTelegram()
-    app, _, _ = build(store, ["fine"], tg)
-    say(app, "hello")
-    assert all("yesterday" not in t for _, t in tg.sent)
+# An earlier day's unsent reply now goes out too, marked late (Task R2, tests/test_r2.py)
 
 
 # (3) a change during the session changes today only
