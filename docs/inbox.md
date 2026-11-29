@@ -2,14 +2,6 @@
 
 ## Open
 
-**Can you run one command to switch on the bot watcher?** (from slot 1, 2026-11-28, requests plan Task R3, the watcher that restarts the bot)
-- What it is: the watcher script is written and tested, but my session was not allowed to create the Windows scheduled task `gym-coach-watch`. It runs every 5 minutes and at log-on, and restarts the bot only if the bot process is gone.
-- Example: open PowerShell and run `powershell -NoProfile -File C:\Users\brian\OneDrive\Documents\workspace\repo\gym-coach\tools\register-gym-coach-watch.ps1`. It prints "Registered task gym-coach-watch". To remove it later, add `-Remove` to the same command.
-- Why it matters: without the task, nothing restarts a dead bot. After you reply, a later run stops the bot on purpose once to check that the watcher brings it back, so the bot is off for up to 5 minutes then.
-- Options: **Default:** you run the command and reply "registered"; the live test runs when you are not mid-workout. Or say "skip the live test" and the task is ticked on the tests alone.
-- Card sent 2026-11-29 (in chat, with the command).
-- Answer 2026-11-29 ~23:47, Brian: "done" (= registered; task gym-coach-watch is Ready). Default holds: live test next.
-
 **Can you send the bot one real meal photo and tell me if its estimate looked reasonable?** (from slot 1, 2026-11-16, plan Task 16, live check of meals)
 - What it is: the bot can now estimate calories and protein from a photo of a meal and keep a running total for the day. It has only been tested with fake data, so it needs one real photo.
 - Example: you photograph your lunch and send it in the Telegram chat. The bot replies something like "About 650 kcal, 35 g protein (chicken rice). Today: 1,420 of 2,000 kcal, 78 of 130 g protein." Then you send `/cost` to see that the month's cost rose by less than US$0.01.
@@ -19,6 +11,15 @@
 - Brian (2026-11-16): "for the gym bot, I want to set further specification of what I need. If you insist that I message the bot on Telegram just to test connectivity, that's fine, otherwise that can wait until a real gym session". Orchestrator: no test message is needed (the bot answered him on 13 Nov); this check waits for a real meal or session.
 
 ## Answered
+
+**Can you run one command to switch on the bot watcher?** (from slot 1, 2026-11-28, requests plan Task R3, the watcher that restarts the bot)
+- What it is: the watcher script is written and tested, but my session was not allowed to create the Windows scheduled task `gym-coach-watch`. It runs every 5 minutes and at log-on, and restarts the bot only if the bot process is gone.
+- Example: open PowerShell and run `powershell -NoProfile -File C:\Users\brian\OneDrive\Documents\workspace\repo\gym-coach\tools\register-gym-coach-watch.ps1`. It prints "Registered task gym-coach-watch". To remove it later, add `-Remove` to the same command.
+- Why it matters: without the task, nothing restarts a dead bot. After you reply, a later run stops the bot on purpose once to check that the watcher brings it back, so the bot is off for up to 5 minutes then.
+- Options: **Default:** you run the command and reply "registered"; the live test runs when you are not mid-workout. Or say "skip the live test" and the task is ticked on the tests alone.
+- Card sent 2026-11-29 (in chat, with the command).
+- Answer 2026-11-29 ~23:47, Brian: "done" (= registered; task gym-coach-watch is Ready). Default holds: live test next.
+- Live check done 2026-11-30 (slot 1): watcher restarted the bot within 2 minutes; Task R3 ticked.
 
 **Can you create the Telegram bot and put three keys into the `.env` file?** (from session "kickoff", 2026-11-13, plan Task 10, the Telegram bot and keys)
 - What it is: the program needs three secret values that only you can get: a token for a new
