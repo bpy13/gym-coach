@@ -1,6 +1,7 @@
 # Board: gym-coach
 
 ## Workers
+- slot 1: Task R4 (weight reminders off, missing sessions) – building
 
 ## Ready to build
 
