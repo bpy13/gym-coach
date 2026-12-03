@@ -62,18 +62,6 @@ def test_correction_fixes_each_set(store):
     assert [r["weight_kg"] for r in store.logged_sets(DAY)] == [30, 30, 30]
 
 
-def test_approve_approves_proposed_plan(store):
-    store.add_plan_session(DAY, "home", "strength", "proposed", [EX])
-    router, _ = make(store, [call("approve_plan")])
-    assert router.handle("approve").startswith("Approved")
-    assert store.plan_session(DAY)["status"] == "approved"
-
-
-def test_approve_with_nothing_proposed(store):
-    router, _ = make(store, [call("approve_plan")])
-    assert "no proposed plan" in router.handle("ok go")
-
-
 def test_skip_today(store):
     store.add_plan_session(DAY, "home", "strength", "approved", [EX])
     router, _ = make(store, [call("skip_today")])
@@ -112,7 +100,7 @@ def test_an_empty_report_is_refused(store):
     assert res["is_error"] and store.logged_sets(DAY) == []
 
 
-def test_propose_command_stores_proposed_week(store):
+def test_propose_command_stores_an_approved_week(store):  # Task R5
     days = ("2026-11-24", "2026-11-26", "2026-11-29")
     sessions = [{"date": d, "kind": "strength", "exercises": [{**EX, "equipment": "Chest press"}]}
                 for d in days]
@@ -122,5 +110,5 @@ def test_propose_command_stores_proposed_week(store):
     reply = router.handle("/propose")
     assert "Here is your week." in reply
     rows = store.plan_sessions("2026-11-23", "2026-11-29")
-    assert len(rows) == 6 and {r["status"] for r in rows} == {"proposed"}  # + Mon, Fri jog
+    assert len(rows) == 6 and {r["status"] for r in rows} == {"approved"}  # + Mon, Fri jog
     assert len(fake.calls) == 1 and fake.calls[0]["model"] == "claude-opus-5-5"

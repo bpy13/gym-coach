@@ -554,15 +554,14 @@ class Router:
 
     def _week_finished(self) -> bool:
         """True when this week's last planned session is done or skipped, or its day has
-        passed (Brian: ask to plan "AFTER the current week is completed"). A week still only
-        proposed counts as over, so its proposal can be revised."""
+        passed (Brian: ask to plan "AFTER the current week is completed"). A week whose plan
+        has not started counts as over, so its plan can be revised."""
         today = self._today()
         monday = today - timedelta(days=today.weekday())
         if self._proposal_week() == monday:
             return True
-        rows = [r for r in self.store.plan_sessions(monday.isoformat(),
-                                                    (monday + timedelta(days=6)).isoformat())
-                if r["status"] != "proposed"]
+        rows = self.store.plan_sessions(monday.isoformat(),
+                                        (monday + timedelta(days=6)).isoformat())
         if not rows:
             return True
         last = rows[-1]
@@ -692,21 +691,22 @@ class Router:
         return today + timedelta(days=7 - today.weekday())
 
     def _proposal_week(self) -> date | None:
-        """Monday of the week holding the earliest proposed session from today on."""
+        """Monday of the first week, from this one up to 3 weeks on, whose plan has not
+        started: no session in it done, skipped or dated today or earlier. That plan can
+        still be rewritten. Plans are stored approved at once (Task R5), so the status
+        "approved" no longer marks a week as fixed."""
         today = self._today()
-        rows = self.store.plan_sessions(today.isoformat(),
-                                        (today + timedelta(days=21)).isoformat())
-        proposed = [r for r in rows if r["status"] == "proposed"]
-        if not proposed:
-            return None
-        first = date.fromisoformat(proposed[0]["date"])
-        return first - timedelta(days=first.weekday())
-
-    def _approve(self) -> str:
-        week = self._proposal_week()
-        if week is None or planner.approve(self.store, week) == 0:
-            return "There is no proposed plan waiting for approval."
-        return "Approved. I will send each day's session at the usual time."
+        monday = today - timedelta(days=today.weekday())
+        weeks: dict[date, list[dict]] = {}
+        for r in self.store.plan_sessions(monday.isoformat(),
+                                          (today + timedelta(days=21)).isoformat()):
+            d = date.fromisoformat(r["date"])
+            weeks.setdefault(d - timedelta(days=d.weekday()), []).append(r)
+        for week, rows in sorted(weeks.items()):
+            if not any(r["status"] in planner.UNDER_WAY or r["date"] <= today.isoformat()
+                       for r in rows):
+                return week
+        return None
 
     def _today_text(self) -> str:
         s = self.plan(self._today().isoformat())

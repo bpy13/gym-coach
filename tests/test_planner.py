@@ -5,7 +5,7 @@ import pytest
 
 from fakes import FakeClaude
 from gym_coach.llm import Claude
-from gym_coach.planner import PlanError, approve, propose
+from gym_coach.planner import PlanError, propose
 from gym_coach.prompts import WEEK_SENTENCE
 from gym_coach.store import Store
 
@@ -49,10 +49,10 @@ def week(store):
     return store.plan_sessions("2026-11-16", "2026-11-22")
 
 
-def test_valid_plan_is_stored_proposed(store):
+def test_valid_plan_is_stored_approved(store):  # Task R5: no approval step
     fake, msg = run(store, [plan()])
     rows = week(store)
-    assert [r["status"] for r in rows] == ["proposed"] * 6
+    assert [r["status"] for r in rows] == ["approved"] * 6
     assert rows[1]["gym"] == "home" and rows[1]["exercises"][0]["equipment"] == "Chest press"
     assert WEEK_SENTENCE in msg
     assert len(fake.calls) == 1
@@ -91,12 +91,6 @@ def test_saturday_strength_rejected(store):
 def test_cardio_sentence_added_if_model_omits_it(store):
     _, msg = run(store, [plan(message="Hi")])
     assert msg.startswith("Hi") and WEEK_SENTENCE in msg
-
-
-def test_approve(store):
-    run(store, [plan()])
-    assert approve(store, WEEK) == 6
-    assert {r["status"] for r in week(store)} == {"approved"}
 
 
 def test_change_request_makes_new_proposal(store):

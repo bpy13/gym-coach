@@ -128,7 +128,7 @@ def test_no_change_lines_without_history(store):
     assert "Weights from what you last lifted" not in msg
 
 
-# (4) nothing stored is changed; an approved week stays
+# (4) nothing stored is changed; a week under way stays
 
 def test_logged_sets_are_not_changed_by_a_proposal(store):
     log(store, "2026-11-12", "Press", 20, 12, 12, 12)
@@ -137,10 +137,10 @@ def test_logged_sets_are_not_changed_by_a_proposal(store):
     assert store.logged_sets("2026-11-12") == before
 
 
-def test_an_approved_week_is_not_rewritten(store):
-    store.add_plan_session("2026-11-17", "home", "strength", "approved", [ex("Press", 20)])
+def test_a_week_under_way_is_not_rewritten(store):  # Task R5: approved alone is no bar
+    store.add_plan_session("2026-11-17", "home", "strength", "done", [ex("Press", 20)])
     fake = FakeClaude([plan([ex("Press", 99)])])
-    with pytest.raises(PlanError, match="already approved"):
+    with pytest.raises(PlanError, match="under way"):
         propose(Claude(fake, store, 5.0), store, MODEL, WEEK, profile_path=PROFILE,
                 equipment_path=EQ)
     assert fake.calls == []

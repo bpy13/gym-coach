@@ -164,7 +164,6 @@ TOOLS = [
     _tool("revise_proposed_week", "Write the next week's plan now with this change (only "
           "once this week's sessions are over; he said yes to it).",
           {"change": {"type": "string"}}, ["change"]),
-    _tool("approve_plan", "He approves the proposed week."),
     _tool("past_sets", "What he did in an exercise on its last 3 days before today (every "
           "set numbered, with weight and reps), e.g. when he asks what he lifted last time.",
           {"exercise": {"type": "string", "description": "the exercise name"}}, ["exercise"]),
@@ -596,9 +595,6 @@ class Coach:
                               "bot asks about it once this week's last session is done.")
         r.tail.append(("the proposed week with every session", r._revise(change)))
         return "The proposed week is written."
-
-    def t_approve_plan(self, data: dict) -> str:
-        return self.r._approve()
 
     def t_past_sets(self, data: dict) -> str:
         past = self.r.store.recent_sets(self.day)

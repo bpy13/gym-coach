@@ -24,6 +24,7 @@ HISTORY_WEEKS = weights.HISTORY_WEEKS  # the proposal sees what he lifted in the
 HISTORY_DAYS = 3  # per exercise, its last 3 logged days
 STRENGTH_WEEKDAYS = (1, 3, 6)  # Tuesday, Thursday (home), Sunday (parents')
 CARDIO_WEEKDAYS = (0, 2, 4)  # Monday, Wednesday, Friday (home)
+UNDER_WAY = ("done", "skipped")  # a week holding one of these is not rewritten (Task R5)
 PART_WEEK = ("\n\nThe earlier days of this week are past: plan only the dates above. That "
              "means {n} strength session(s) this time (one on each Tuesday, Thursday or Sunday "
              "among the dates), not three, and a jog on each Monday, Wednesday or Friday "
@@ -217,10 +218,12 @@ def _ask_for_pictures(missing, allowed, equipment, claude, model, allow_replace,
 def propose(claude, store, model: str, week_start: date, change: str | None = None,
             profile_path=None, equipment_path=None, illustrations=None,
             photos_dir=None, start: date | None = None) -> str:
-    """Ask the coach model for a week plan, validate it, store it as `proposed`.
+    """Ask the coach model for a week plan, validate it, store it as `approved` at once
+    (Task R5, Brian 2026-12-03: "auto approve plans please"; there is no approval step).
 
     One regeneration is allowed after a rejected answer; a second rejection raises PlanError.
-    Returns the message to show the user. With `change`, the stored proposal (if any) is revised.
+    Returns the message to show the user. With `change`, the stored plan (if any) is revised; a
+    week with a session done or skipped (a break) is under way and kept as it is.
     With `start`, only the week's days from `start` on are planned (Task R4).
     """
     ekw = {"path": equipment_path} if equipment_path else {}
@@ -234,8 +237,8 @@ def propose(claude, store, model: str, week_start: date, change: str | None = No
             if len(dates) < 7 else "")
     ids = {g: illustrations.allowed(equipment[g]) for g in equipment} if illustrations else None
     previous = store.plan_sessions(dates[0], dates[-1]) or None
-    if any(s["status"] != "proposed" for s in previous or []):
-        raise PlanError(f"the week of {dates[0]} is already approved, so I keep it as it is")
+    if any(s["status"] in UNDER_WAY for s in previous or []):
+        raise PlanError(f"the week of {dates[0]} is under way, so I keep it as it is")
     past = history(store, date.fromisoformat(dates[0]))  # also this week's earlier days
     error = None
     for _ in range(2):
@@ -260,17 +263,7 @@ def propose(claude, store, model: str, week_start: date, change: str | None = No
     # the weights come from his history by the same rule as the day's list (Task 14l)
     sessions = [weights.apply(store, s) for s in sessions]
     for s in sessions:
-        store.add_plan_session(s["date"], s["gym"], s["kind"], "proposed", s["exercises"])
+        store.add_plan_session(s["date"], s["gym"], s["kind"], "approved", s["exercises"])
     # no weight lines: each exercise shows last time's sets instead (Task 14o)
     return _message(data)
 
-
-def approve(store, week_start: date) -> int:
-    """Mark the week's proposed sessions approved. Returns how many were approved."""
-    dates = week_dates(week_start)
-    n = 0
-    for s in store.plan_sessions(dates[0], dates[-1]):
-        if s["status"] == "proposed":
-            store.set_plan_status(s["date"], "approved")
-            n += 1
-    return n

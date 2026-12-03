@@ -396,11 +396,9 @@ def test_revise_waits_for_the_week_then_proposes(store, equipment):
     assert store.get("pending:plan_change") == ""
 
 
-def test_approve_plan(store, equipment):
-    store.add_plan_session("2026-11-24", "home", "strength", "proposed", EXS[3:])
-    router, _ = make(store, equipment, [[tool_use("approve_plan", {})], "Approved."])
-    router.handle("looks good")
-    assert store.plan_session("2026-11-24")["status"] == "approved"
+def test_no_approve_tool(store, equipment):  # Task R5: plans are approved at once
+    from gym_coach.coach import TOOLS
+    assert "approve_plan" not in {t["name"] for t in TOOLS}
 
 
 # what the model sees and how the reply is built

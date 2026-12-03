@@ -80,7 +80,7 @@ def test_command_trace_says_local(store):
 
 
 def test_model_error_is_traced(store):
-    app = build(store, [[tool_use("approve_plan", {})]] * 6)[0]  # never stops calling tools
+    app = build(store, [[tool_use("skip_today", {})]] * 6)[0]  # never stops calling tools
     say(app, "what now")
     [t] = traces(store)
     assert "6 rounds" in t["error"]

@@ -7,6 +7,7 @@
 ## Waiting on Brian
 
 ## Done and carried over
+- Task R5 (2026-12-03): every plan is stored approved at once (07:00 planner, /propose, coach revision); the coach's approve tool is gone; a week stays fixed once started, a later week can still be rewritten. Injury break: 4 Dec jog and 6 Dec strength marked skipped (backup `data/gym.db.bak-r5`), no message goes out and nothing is replanned until Mon 7 Dec (dry run on a db copy). 491 tests pass (7 new in `tests/test_r5.py`), ruff clean. Bot restarted 13:33:31, served 180 s with no error. No API cost.
 - Task R4 (2026-12-03): no more weight reminders; an unplanned week now plans itself at 07:00 (cause: nothing planned a week unless Brian asked); 4-6 Dec planned; bot restarted. API cost US$0.14.
 - Task R3, the watcher that restarts the bot (`tools/watch-gym-coach.ps1`, `tools/register-gym-coach-watch.ps1`, `tests/test_r3.py`): done 2026-11-30 (slot 1). Task registered by Brian; live check: bot stopped 23:53:39, restarted by the watcher at 23:55:04 ("bot started"), next run 00:00 logged "alive", one process. No paid calls.
 - Task R2, the Telegram gaps against the shared telegram-bot skill (`telegram.py`, `app.py`,
