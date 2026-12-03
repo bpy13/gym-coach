@@ -340,7 +340,7 @@ def build(config: Config) -> tuple[App, Scheduler, Store]:
 
     app = App(telegram, router, store, parts_for=parts_for, exercise_for=exercise_for)
     scheduler = Scheduler(store, app.send_to_owner, config.session_time, config.timezone,
-                          send_button=app.send_to_owner)
+                          send_button=app.send_to_owner, plan_week=router.plan_rest_of_week)
     return app, scheduler, store
 
 

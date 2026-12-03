@@ -24,6 +24,10 @@ HISTORY_WEEKS = weights.HISTORY_WEEKS  # the proposal sees what he lifted in the
 HISTORY_DAYS = 3  # per exercise, its last 3 logged days
 STRENGTH_WEEKDAYS = (1, 3, 6)  # Tuesday, Thursday (home), Sunday (parents')
 CARDIO_WEEKDAYS = (0, 2, 4)  # Monday, Wednesday, Friday (home)
+PART_WEEK = ("\n\nThe earlier days of this week are past: plan only the dates above. That "
+             "means {n} strength session(s) this time (one on each Tuesday, Thursday or Sunday "
+             "among the dates), not three, and a jog on each Monday, Wednesday or Friday "
+             "among them.")
 
 
 class PlanError(Exception):
@@ -69,8 +73,10 @@ def validate(data, dates: list[str], equipment: dict[str, set[str]]) -> list[dic
                         f"which is not in the {gym} gym list"
                     )
         sessions.append({"date": day, "gym": gym, "kind": kind, "exercises": exercises})
-    if sum(s["kind"] == "strength" for s in sessions) != STRENGTH_PER_WEEK:
-        raise PlanError(f"need exactly {STRENGTH_PER_WEEK} strength sessions")
+    # a whole week has three; a week planned from mid-week (Task R4) has its remaining ones
+    want = sum(date.fromisoformat(d).weekday() in STRENGTH_WEEKDAYS for d in dates)
+    if sum(s["kind"] == "strength" for s in sessions) != want:
+        raise PlanError(f"need exactly {want} strength sessions")
     # the week is fixed (Task 14p): every Monday, Wednesday and Friday has a jog, by code
     for day in dates:
         d = date.fromisoformat(day)
@@ -210,27 +216,33 @@ def _ask_for_pictures(missing, allowed, equipment, claude, model, allow_replace,
 
 def propose(claude, store, model: str, week_start: date, change: str | None = None,
             profile_path=None, equipment_path=None, illustrations=None,
-            photos_dir=None) -> str:
+            photos_dir=None, start: date | None = None) -> str:
     """Ask the coach model for a week plan, validate it, store it as `proposed`.
 
     One regeneration is allowed after a rejected answer; a second rejection raises PlanError.
     Returns the message to show the user. With `change`, the stored proposal (if any) is revised.
+    With `start`, only the week's days from `start` on are planned (Task R4).
     """
     ekw = {"path": equipment_path} if equipment_path else {}
     equipment = {g: equipment_for(g, **ekw) for g in ("home", "parents")}
     profile = profile_text(profile_path) if profile_path else profile_text()
-    dates = week_dates(week_start)
+    dates = [d for d in week_dates(week_start) if start is None or d >= start.isoformat()]
+    if not dates:
+        raise PlanError(f"no day of the week of {week_start} is left to plan")
+    part = (PART_WEEK.format(n=sum(date.fromisoformat(d).weekday() in STRENGTH_WEEKDAYS
+                                   for d in dates))
+            if len(dates) < 7 else "")
     ids = {g: illustrations.allowed(equipment[g]) for g in equipment} if illustrations else None
     previous = store.plan_sessions(dates[0], dates[-1]) or None
     if any(s["status"] != "proposed" for s in previous or []):
         raise PlanError(f"the week of {dates[0]} is already approved, so I keep it as it is")
-    past = history(store, week_start)
+    past = history(store, date.fromisoformat(dates[0]))  # also this week's earlier days
     error = None
     for _ in range(2):
         data = claude.json(
             model,
             plan_prompt(profile, equipment["home"], equipment["parents"], dates,
-                        previous, change, error, ids, history_text(store, past)),
+                        previous, change, error, ids, history_text(store, past)) + part,
             system=PLAN_SYSTEM,
         )
         try:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from gym_coach import reports, weights
@@ -21,10 +21,15 @@ STRAVA_BUTTON = {"inline_keyboard": [[{"text": "Open Strava",
 
 class Scheduler:
     """`send(text)` delivers a message to Brian; `send_button(text, reply_markup)` one with
-    a button (without it the jog reminder goes out plain). `now()` returns an aware datetime."""
+    a button (without it the jog reminder goes out plain). `now()` returns an aware datetime.
+    `plan_week(day)` plans `day` to Sunday when none of it is planned (Task R4).
+
+    It never asks for his body weight: he sends it when he measures (Brian, 2026-12-03)."""
 
     def __init__(self, store, send, session_time: str = "07:00",
-                 timezone: str = "Asia/Hong_Kong", now=None, send_button=None):
+                 timezone: str = "Asia/Hong_Kong", now=None, send_button=None,
+                 plan_week=None):
+        self.plan_week = plan_week
         self.store = store
         self.send = send
         self.send_button = send_button
@@ -36,9 +41,8 @@ class Scheduler:
         """Run every job that is due now and has not run today."""
         now = self._now().astimezone(self._tz)
         if now.strftime("%H:%M") >= self.session_time:  # zero-padded, so text order = time order
+            self._plan_week(now.date())
             self._send_session(now.date().isoformat())
-            if now.weekday() == 0:  # Monday
-                self._send_body_prompt(now.date().isoformat())
         if now.strftime("%H:%M") >= CLOSE_DAY_TIME:
             self._close_day(now.date().isoformat())
 
@@ -50,13 +54,19 @@ class Scheduler:
         if reports.close_workout(self.store, day):
             log.info("workout closed at the evening check")
 
-    def _send_body_prompt(self, day: str) -> None:
-        marker = f"sent:body:{day}"
-        if self.store.get(marker):
+    def _plan_week(self, day: date) -> None:
+        """Before the day's session: plan the rest of the week if nothing is planned (once a
+        day, so a failing model call is not repeated each minute; the next day tries again).
+        Nothing here waits on an answer from him."""
+        marker = f"planned:{day.isoformat()}"
+        if self.plan_week is None or self.store.get(marker):
             return
-        self.send('Weekly check-in: what is your body weight today? '
-                  'Reply like "81.6 kg".')
-        self.store.set(marker, "1")
+        self.store.set(marker, "1")  # before the call: a crash must not loop on the model
+        try:
+            if self.plan_week(day):
+                log.info("planned the week from %s", day.isoformat())
+        except Exception:
+            log.exception("planning the rest of the week failed; tried again tomorrow")
 
     def _send_session(self, day: str) -> None:
         marker = f"sent:session:{day}"

@@ -35,18 +35,12 @@ def make(store, replies):
     return router, fake
 
 
-def test_monday_seven_sends_one_prompt(store):
+def test_monday_seven_sends_no_weight_prompt(store):
+    """He sends his weight when he measures; the bot never asks (Brian, 2026-12-03, Task R4)."""
     sent = []
     sched = Scheduler(store, sent.append, now=lambda: MONDAY)
     sched.tick()
     sched.tick()
-    assert len(sent) == 1 and "body weight" in sent[0] and "81.6 kg" in sent[0] and "waist" not in sent[0]
-
-
-def test_no_prompt_before_seven_or_on_other_days(store):
-    sent = []
-    Scheduler(store, sent.append, now=lambda: MONDAY.replace(hour=6, minute=59)).tick()
-    Scheduler(store, sent.append, now=lambda: MONDAY.replace(day=17)).tick()
     assert sent == []
 
 

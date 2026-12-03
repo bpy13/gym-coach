@@ -666,6 +666,22 @@ class Router:
         self.album_session = next((s for s in sessions if s["kind"] == "strength"), None)
         return proposal_message(intro, sessions)
 
+    def plan_rest_of_week(self, day: date) -> bool:
+        """Plan the days from `day` to Sunday when none of them has a session (Task R4: a
+        week nobody asked to plan got no sessions at all). Uses and clears the kept
+        future-week note. Waits on nothing from him: no weight, no approval. Returns True
+        when it wrote a plan."""
+        sunday = day + timedelta(days=6 - day.weekday())
+        if self.store.plan_sessions(day.isoformat(), sunday.isoformat()):
+            return False
+        note = self.store.get(PENDING_CHANGE) or None
+        planner.propose(self.claude, self.store, self.coach,
+                        day - timedelta(days=day.weekday()), change=note,
+                        start=day, **self._planner_kw)
+        if note:
+            self.store.set(PENDING_CHANGE, "")
+        return True
+
     def pop_album_session(self) -> dict | None:
         """The session whose machine photos go with the last proposal (once)."""
         session, self.album_session = self.album_session, None

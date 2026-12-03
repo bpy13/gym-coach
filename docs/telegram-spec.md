@@ -107,7 +107,7 @@ the marker is set after the send, so a crash may repeat a message but never lose
 | When | What | To whom |
 |---|---|---|
 | `SESSION_TIME` (07:00 HK) on a planned day, or at start later that day | the day's list; on a strength day then the fixed warm-up; on a jog day an "Open Strava" button | the owner (`kv` `chat_id`) |
-| Monday at `SESSION_TIME` | "Weekly check-in: what is your body weight today? Reply like "81.6 kg"." | the owner |
+| `SESSION_TIME`, before the list, when nothing from that day to Sunday is planned | nothing sent: the coach model plans the rest of the week (once a day; `kv` `planned:<day>`); no weight or approval is waited on (Task R4) | n/a |
 | 21:00 | nothing sent: silently marks a day with sets as done and closes an open workout | n/a |
 | first pairing | "Paired with this account. I will answer only you." | the new owner |
 | next successful send, any day (also after a restart) | each undelivered reply, prefixed "(late) ", or "(late, from Mon 16 Nov) " when from an earlier day | the owner |
