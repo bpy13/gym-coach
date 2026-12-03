@@ -1,13 +1,13 @@
 # Board: gym-coach
 
 ## Workers
-- slot 1: Task R4 (weight reminders off, missing sessions) – building
 
 ## Ready to build
 
 ## Waiting on Brian
 
 ## Done and carried over
+- Task R4 (2026-12-03): no more weight reminders; an unplanned week now plans itself at 07:00 (cause: nothing planned a week unless Brian asked); 4-6 Dec planned; bot restarted. API cost US$0.14.
 - Task R3, the watcher that restarts the bot (`tools/watch-gym-coach.ps1`, `tools/register-gym-coach-watch.ps1`, `tests/test_r3.py`): done 2026-11-30 (slot 1). Task registered by Brian; live check: bot stopped 23:53:39, restarted by the watcher at 23:55:04 ("bot started"), next run 00:00 logged "alive", one process. No paid calls.
 - Task R2, the Telegram gaps against the shared telegram-bot skill (`telegram.py`, `app.py`,
   `router.py`, `boot.py`, `store.py`, new `tools/restart-gym-coach.ps1`, `docs/telegram-spec.md`,
