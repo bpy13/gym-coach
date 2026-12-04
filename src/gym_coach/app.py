@@ -8,8 +8,10 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from gym_coach import auto_build
 from gym_coach.albums import exercise_parts, session_parts
 from gym_coach.boot import AlreadyRunning, InstanceLock, setup_logging, start  # noqa: F401
+from gym_coach.coach import PROJECT
 from gym_coach.config import Config
 from gym_coach.illustrations import Illustrations
 from gym_coach.llm import HK, Claude, LazyAnthropic
@@ -179,6 +181,7 @@ class App:
     def _handle(self, incoming) -> None:
         self.store.set("chat_id", str(incoming.chat_id))
         self.chat_id = incoming.chat_id
+        self.router.chat_id = incoming.chat_id  # only the owner's chat may ask for a build
         received = self._trace["received"]
         if incoming.photo_file_id:
             try:
@@ -255,6 +258,33 @@ class App:
         offset = getattr(self.telegram, "offset", None)
         if offset is not None:  # also past messages the client dropped
             self._save_offset(offset)
+        self.deliver_outbox()
+
+    def deliver_outbox(self) -> int:
+        """Send the orchestrator's build results (telegram-bot skill, rule 21) to the owner,
+        through the usual send with its retries and chat record. A file is removed only once
+        Telegram took it; a failed one is tried after the next poll. Never raises."""
+        chat = self.chat_id or int(self.store.get("chat_id") or 0)
+        if not chat:
+            return 0
+
+        def send(text: str) -> bool:
+            try:  # kind "scheduled": the outbox file itself is the retry, never sent late
+                self._text(chat, text, kind="scheduled")
+                return True
+            except TelegramError as exc:
+                log.warning("build result not sent; kept for the next poll: %s", exc)
+                return False
+
+        try:
+            sent = auto_build.deliver_outbox(PROJECT, send,
+                                             root=getattr(self.router, "requests_root", None))
+        except Exception:
+            log.exception("reading the build outbox failed")
+            return 0
+        if sent:
+            log.info("sent %d build result message(s)", sent)
+        return sent
 
     def _save_offset(self, offset: int) -> None:
         saved = self.store.get(OFFSET_KEY)
@@ -322,6 +352,7 @@ def build(config: Config) -> tuple[App, Scheduler, Store]:
     illustrations = Illustrations(data / "illustrations")
     router = Router(store, claude, config.model_fast, config.model_coach,
                     illustrations=illustrations)
+    router.owner_id = config.telegram_allowed_user_id  # else the paired owner (rule 21)
     owner = config.telegram_allowed_user_id
     if owner is None and store.get("owner_id"):
         owner = int(store.get("owner_id"))

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from gym_coach import meals, reports, targets, weights
+from gym_coach import auto_build, meals, reports, targets, weights
 from gym_coach.context import DEFAULT_PROFILE, profile_text
 from gym_coach.llm import HK
 
@@ -81,7 +81,16 @@ personal trainer standing next to him: warm, direct, brief.
   summary itself; tool results say what was queued. Never repeat those, just refer to them.
 - You give general fitness guidance, not medical advice. English only, weights in kg."""
 
+# A request no tool covers becomes a build, not a "can't" (telegram-bot skill, rule 21). The
+# shared addendum speaks of JSON kinds; here each kind is a tool call.
+BUILD_RULES = (auto_build.UNDERSTAND_ADDENDUM + """
+Here you answer those two kinds with a tool: {"kind": "build", ...} is build_feature with build
+and reading; {"kind": "refuse", ...} is refuse_request with reason. Use them only when none of
+the other tools can do what he asks; never reply that you can't do something without one of
+them. Its result is sent as your reply.""")
+
 READ_ONLY = {"past_sets"}  # tools that change nothing
+PROJECT = "gym-coach"  # this project's name in the orchestrator's projects.json (rule 21)
 BODY_JUMP_KG = 5.0  # kg from his last weight: log_body asks first
 
 _EX = {"type": "string", "description": "Exercise name exactly as in today's session"}
@@ -177,6 +186,18 @@ TOOLS = [
            "set_no": {"type": "integer", "description": "the set to change or remove; for "
                       "add, the place of the new set (leave out to add it last)"},
            "weight_kg": _KG, "reps": {"type": "integer"}}, ["date", "exercise"]),
+    _tool("build_feature", "He asks for something no other tool can do yet (a new kind of "
+          "record, a change to several past days, a new report): ask for it to be built. "
+          "Nothing is saved now.",
+          {"build": {"type": "string", "description": "one short line naming the feature, no "
+                     "health or personal details"},
+           "reading": {"type": "string", "description": "what he wants, in one line"}},
+          ["build", "reading"]),
+    _tool("refuse_request", "He asks for something that must not be built (messaging other "
+          "people, spending money, deleting data, publishing, sharing his private data, "
+          "passwords or keys).",
+          {"reason": {"type": "string", "description": "why not, one short line"}},
+          ["reason"]),
 ]
 
 
@@ -258,10 +279,14 @@ class Coach:
         self._flow_at_start = router.store.get(FLOW_KEY + day)
         self._tail_at_start = len(router.tail)
         self._shown_here = False  # a show_exercise in this message already showed one
+        self.text = ""  # the message, for a build request
+        self.final: str | None = None  # a build or refusal notice: sent as the one reply
 
     def reply(self, text: str) -> str:
         r = self.r
-        return r.claude.converse(r.fast, SYSTEM, [{"role": "user", "content": self.prompt(text)}],
+        self.text = text
+        return r.claude.converse(r.fast, SYSTEM + "\n\n" + BUILD_RULES,
+                                 [{"role": "user", "content": self.prompt(text)}],
                                  TOOLS, self.run_tool, jpeg=self.jpeg)
 
     def prompt(self, text: str) -> str:
@@ -607,6 +632,30 @@ class Coach:
         return (f"{days[0]['exercise']}, its last {len(days)} day{'s' if len(days) != 1 else ''}"
                 " before today, newest first (every set in the record):\n"
                 + "\n".join(f"- {reports.numbered_text(e)}" for e in days))
+
+    # a request no tool covers (telegram-bot skill, rule 21)
+    def t_build_feature(self, data: dict) -> str:
+        if not str(data.get("build") or "").strip():
+            raise ToolRefused("Give build, one short line naming the feature.")
+        return self._unhandled({"kind": "build", "build": data.get("build"),
+                                "reading": data.get("reading") or ""})
+
+    def t_refuse_request(self, data: dict) -> str:
+        return self._unhandled({"kind": "refuse", "reason": data.get("reason") or ""})
+
+    def _unhandled(self, answer: dict) -> str:
+        r = self.r
+        rows = r.store.chat_lines(self.day, 5)
+        recent = [f"{x['timestamp'][11:16]} {'Brian' if x['direction'] == 'in' else 'Bot'}: "
+                  f"{x['text']}" for x in rows]
+        notice = auto_build.handle_unhandled(
+            PROJECT, r.chat_id, r.owner_chat_id(), self.text, answer, recent,
+            now=r._now().astimezone(HK).replace(tzinfo=None), root=r.requests_root)
+        if notice is None:
+            return ("Not a build request from this chat; nothing saved. Ask him your one "
+                    "clarifying question instead.")
+        self.final = notice
+        return f"Sent to him as your reply: {notice}"
 
     def t_fix_past_set(self, data: dict) -> str:
         """Correct a set of an earlier day (Task 14n); states the old and new values."""

@@ -59,6 +59,8 @@ valid choices). Examples are from the README, the coach prompt and decisions.md.
 | Future plan change | "less legs next week" | note in `kv` (`note_plan_change`) or a revised week (`revise_proposed_week`) | says it is kept or revised |
 | Start / finish / skip | "let's begin", "finish", "end", "skip today" | workout markers (`start_workout`, `finish_workout`, `skip_today`) | warm-up, summary, or skip confirmation |
 | Correction of the last saved item | "x12, typo", "that was 37.5"; "it was 7 km"; "that meal was about 600 kcal" | `fix_set`, `remove_set`, `fix_cardio`, `correct_meal`; earlier days `fix_past_set` (only once he names the set and numbers) | "Fixed: Lat pulldown set 2 from 35 kg x 10 to 35 kg x 12" |
+| Not supported yet (rule 21) | a request no tool covers: "show me a chart of my weight each week" | a request file in `%USERPROFILE%\.orchestrator\bot-requests\gym-coach\new\` (his message, the feature line, the last 5 chat lines; on this PC, never in the repo) (`build_feature`, `auto_build.handle_unhandled`); at most 3 a day, the 4th is held for the orchestrator | "I can't do that yet. I'll build: a weekly body-weight chart. It may take a while; I'll message you when it's ready. I saved nothing for now." (the 4th that day: "... this one waits until the orchestrator approves it.") |
+| Forbidden (rule 21) | a request to message other people, spend, delete data, publish, share his data | nothing (`refuse_request`) | "I won't build that because it would message other people. I saved nothing." |
 | Fallback (Claude call) | anything else | nothing unless a tool runs | the coach's own reply. If the model returns no text: the lines of what was saved, else one question: "I did not catch that. Is it a set to log (e.g. "chest press 35 kg 10 10 8"), a meal, or a question for me?" |
 
 Other replies with no model call (`app.py` `_handle`, `NOT_TEXT`), each with a next step:
@@ -109,6 +111,7 @@ the marker is set after the send, so a crash may repeat a message but never lose
 | `SESSION_TIME` (07:00 HK) on a planned day, or at start later that day | the day's list; on a strength day then the fixed warm-up; on a jog day an "Open Strava" button | the owner (`kv` `chat_id`) |
 | `SESSION_TIME`, before the list, when nothing from that day to Sunday is planned | nothing sent: the coach model plans the rest of the week (once a day; `kv` `planned:<day>`); no weight or approval is waited on (Task R4) | n/a |
 | 21:00 | nothing sent: silently marks a day with sets as done and closes an open workout | n/a |
+| after each long poll, when the orchestrator left a result in `bot-requests\gym-coach\outbox\` | "Ready: ..." or "Not built yet: ..." (rule 21; `app.py` `deliver_outbox`); the file is removed once Telegram took it, else tried after the next poll | the owner |
 | first pairing | "Paired with this account. I will answer only you." | the new owner |
 | next successful send, any day (also after a restart) | each undelivered reply, prefixed "(late) ", or "(late, from Mon 16 Nov) " when from an earlier day | the owner |
 
@@ -205,4 +208,9 @@ Surveyed 2026-11-28 (commit f496d13); fixed in Task R2 the same day unless marke
 - Rule 20, a test per free-text example in the spec: not checked here (open).
 
 Tests for the fixes: `tests/test_r2.py`.
-- Rule 21, auto-build requests: not built yet; Task R6 in `docs/plans/requests.md` (2026-12-04).
+- Rule 21, auto-build requests: met (Task R6, 2026-12-04). `src/gym_coach/auto_build.py` is
+  the skill's template, unchanged. The coach gets `UNDERSTAND_ADDENDUM` in its system text and
+  two tools, `build_feature` and `refuse_request`; their notice replaces the model's text as
+  the one reply. Only the owner's chat (the `TELEGRAM_ALLOWED_USER_ID` setting, else the paired
+  `owner_id`) can make a request file. The poll loop sends the outbox. Tests: `tests/test_r6.py`;
+  `tests/conftest.py` keeps every test off the real request folder.

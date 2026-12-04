@@ -58,6 +58,12 @@ class Router:
         # "local" when no model call read it; and the error that became a "Sorry" reply
         self.understood: str | None = None
         self.error: str | None = None
+        # auto-build requests (telegram-bot skill, rule 21): the chat this message came from
+        # (the app sets it), the owner from the allow-list setting (else the paired owner in
+        # kv), and the request folder (None: auto_build.root_dir(), under %USERPROFILE%)
+        self.chat_id: int | None = None
+        self.owner_id: int | None = None
+        self.requests_root = None
         # keyword arguments for planner.propose (it falls back to data\ when they are None)
         self._planner_kw = {k: v for k, v in
                             (("profile_path", profile_path), ("equipment_path", equipment_path),
@@ -86,6 +92,14 @@ class Router:
                                  "the workout)", jpeg, False)
         self.understood = "photo without caption: meal estimate"
         return self._guarded(self._meal, None, jpeg)
+
+    def owner_chat_id(self) -> int | None:
+        """The owner's chat (a private chat's id is the user's id): the allow-list setting,
+        else the owner paired and saved in kv."""
+        if self.owner_id is not None:
+            return self.owner_id
+        saved = self.store.get("owner_id")
+        return int(saved) if saved else None
 
     def _reset(self) -> None:
         """Nothing from an earlier message (a card it queued, say) goes out with this one."""
@@ -163,6 +177,8 @@ class Router:
                      + "\n".join(dict.fromkeys(coach.done)))
         finally:
             self.understood = json.dumps(coach.calls, ensure_ascii=False)
+        if coach.final:  # a build or refusal notice is the one reply (rule 21)
+            reply = coach.final
         if not reply:  # the model wrote nothing: what was saved, else one question
             reply = "\n".join(dict.fromkeys(coach.done)) or NO_REPLY
         tail, self.tail = self.tail, []
