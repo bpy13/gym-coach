@@ -107,18 +107,41 @@ def handle_unhandled(
 def deliver_outbox(project: str, send, root: Path | None = None) -> int:
     """Send the orchestrator's result messages; return how many went out.
 
-    A file is removed only after send() returned True, so a failed send is tried on the next poll.
+    Each message goes out once. A file is claimed by renaming it to <name>.sending before the send,
+    and its name is appended to sent.log as soon as send() returned True; only then is the file
+    removed. If the removal fails, the log stops a resend. A .sending file left by a crash is
+    resent only when its name is not in the log (the send never completed). A failed send puts the
+    file back for the next poll.
     """
     out_dir = (root or root_dir()) / project / "outbox"
+    log = out_dir / "sent.log"
+    try:
+        done = set(log.read_text(encoding="utf-8").split())
+    except OSError:
+        done = set()
     sent = 0
-    for f in sorted(out_dir.glob("*.json")):
-        try:
-            text = json.loads(f.read_text(encoding="utf-8"))["text"]
-        except (OSError, ValueError, KeyError):
-            continue  # being written, or broken: leave it for the orchestrator to see
-        if send(text):
-            f.unlink()
+    for f in sorted(out_dir.glob("*.sending")) + sorted(out_dir.glob("*.json")):
+        claimed = f if f.suffix == ".sending" else f.with_suffix(".sending")
+        name = claimed.stem
+        if name not in done:
+            try:
+                if claimed != f:
+                    f.replace(claimed)
+                text = json.loads(claimed.read_text(encoding="utf-8"))["text"]
+            except (OSError, ValueError, KeyError):
+                if claimed != f and claimed.exists() and not f.exists():
+                    claimed.replace(f)  # being written, or broken: leave it for the orchestrator to see
+                continue
+            if not send(text):
+                if claimed != f:
+                    claimed.replace(f)
+                break  # Telegram unreachable: keep the order, try again next poll
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write(name + "\n")
+            done.add(name)
             sent += 1
-        else:
-            break  # Telegram unreachable: keep the order, try again next poll
+        try:
+            claimed.unlink()
+        except OSError:
+            pass  # already logged as sent: the next poll tries the removal again, never the send
     return sent

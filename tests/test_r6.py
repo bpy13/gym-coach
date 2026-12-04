@@ -141,7 +141,7 @@ def test_an_outbox_file_is_sent_once_to_the_owner_and_removed(store, tmp_path):
     app.poll_once()
     app.poll_once()
     assert tg.sent == [(OWNER, "Ready: the weekly weight chart.")]
-    assert list(folder.iterdir()) == []
+    assert [p.name for p in folder.iterdir()] == ["sent.log"]
     assert store.chat_lines("2026-12-04")[-1]["text"] == "Ready: the weekly weight chart."
 
 

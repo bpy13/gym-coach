@@ -1,13 +1,13 @@
 # Board: gym-coach
 
 ## Workers
-- slot 1: Task R7, copying auto_build template (building)
 
 ## Ready to build
 
 ## Waiting on Brian
 
 ## Done and carried over
+- Task R7 (2026-12-04): `src/gym_coach/auto_build.py` is the fixed skill template, byte-identical (outbox files claimed by rename, sent.log stops a resend). `tests/test_r6.py` now expects sent.log left in the outbox. 503 tests pass, ruff clean. Bot restarted 14:08:01, served 180 s with no error. No API cost.
 - Task R6 (2026-12-04): auto-build requests (telegram-bot skill rule 21). `src/gym_coach/auto_build.py` is the skill template unchanged; the coach gets its addendum and two tools, `build_feature` (writes a request file outside the repo and replies "I can't do that yet. I'll build: ...") and `refuse_request` ("I won't build that because ..."); only the owner's chat builds; 3 a day, the 4th is held; the poll loop sends the orchestrator's results from the outbox. `tests/conftest.py` keeps every test off the real request folder. 503 tests pass (12 new in `tests/test_r6.py`), ruff clean. Bot restarted 13:53:50, served 180 s with no error. Spec updated. No API cost.
 - Task R5 (2026-12-03): every plan is stored approved at once (07:00 planner, /propose, coach revision); the coach's approve tool is gone; a week stays fixed once started, a later week can still be rewritten. Injury break: 4 Dec jog and 6 Dec strength marked skipped (backup `data/gym.db.bak-r5`), no message goes out and nothing is replanned until Mon 7 Dec (dry run on a db copy). 491 tests pass (7 new in `tests/test_r5.py`), ruff clean. Bot restarted 13:33:31, served 180 s with no error. No API cost.
 - Task R4 (2026-12-03): no more weight reminders; an unplanned week now plans itself at 07:00 (cause: nothing planned a week unless Brian asked); 4-6 Dec planned; bot restarted. API cost US$0.14.
