@@ -8,7 +8,9 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from gym_coach import auto_build
+from tg_bot import auto_build
+from tg_bot.client import Typing
+
 from gym_coach.albums import exercise_parts, session_parts
 from gym_coach.boot import AlreadyRunning, InstanceLock, setup_logging, start  # noqa: F401
 from gym_coach.coach import PROJECT
@@ -53,7 +55,7 @@ class App:
         self._count = [0, 0]  # messages and pictures sent since the last reset
         self._now = now or getattr(router, "_now", None) or (lambda: datetime.now(HK))
         self._send_lock = threading.RLock()  # the poll loop and the scheduler both send
-        self._replied = threading.Event()  # set when the reply to his message is sent
+        self._typing = None  # tg_bot Typing while a message is handled, stopped at the reply
 
     def _stamp(self) -> str:
         return self._now().astimezone(HK).isoformat(timespec="seconds")
@@ -69,12 +71,8 @@ class App:
         else:
             log.info("received text (%d chars)", len((incoming.text or "").strip()))
         # "typing..." while the model reads it, repeated until the reply is sent (Telegram
-        # shows it for about 5 s only)
-        self._replied = threading.Event()
-        self._typing(incoming.chat_id)
-        typing = threading.Thread(target=self._keep_typing, name="typing", daemon=True,
-                                  args=(incoming.chat_id, self._replied))
-        typing.start()
+        # shows it for about 5 s only); tg_bot's Typing, stopped by `_reply`
+        self._typing = Typing(self.telegram, incoming.chat_id, TYPING_EVERY_S).__enter__()
         claude = getattr(self.router, "claude", None)
         self.router.understood = self.router.error = None  # nothing stale from the last one
         self._trace = {"chat_row": None, "reply_s": None, "error": None,
@@ -87,23 +85,12 @@ class App:
             self._trace["error"] = f"{type(exc).__name__}: {exc}"[:300]
             raise
         finally:
-            self._replied.set()
-            typing.join(timeout=5)
+            self._typing.__exit__(None, None, None)
             if claude is not None:
                 claude.trace = None
             log.info("replied: %d messages, %d pictures, %.1f s after receipt",
                      self._count[0], self._count[1], time.monotonic() - self._started)
             self._write_trace()
-
-    def _typing(self, chat_id: int) -> None:
-        try:  # a failure here changes nothing
-            self.telegram.send_chat_action(chat_id, "typing")
-        except TelegramError as exc:
-            log.info("typing action not sent: %s", exc)
-
-    def _keep_typing(self, chat_id: int, replied: threading.Event) -> None:
-        while not replied.wait(TYPING_EVERY_S):
-            self._typing(chat_id)
 
     def _write_trace(self) -> None:
         """One trace row: the chat row answered, what was understood, the model calls, the
@@ -127,7 +114,7 @@ class App:
             self._trace["error"] = f"reply not delivered: {exc}"[:300]
             raise
         finally:
-            self._replied.set()  # stops "typing"
+            self._typing.__exit__(None, None, None)  # stops "typing"
             if self._trace["reply_s"] is None:
                 self._trace["reply_s"] = round(time.monotonic() - self._started, 2)
 

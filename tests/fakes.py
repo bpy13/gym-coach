@@ -1,6 +1,24 @@
 """Test doubles shared by several test files."""
 
 
+class FakeApi:
+    """Stands in for tg_bot's transport (`transport(method, params) -> reply dict`) under
+    `TelegramClient(..., transport=FakeApi(...))`. `calls` keeps (method, params); `reply`
+    gives each reply (or raises a `TelegramError`); by default every call is ok."""
+
+    def __init__(self, reply=None):
+        self.calls: list[tuple[str, dict]] = []
+        self.reply = reply or (lambda method, params: {
+            "ok": True, "result": [] if method == "getUpdates" else {}})
+
+    def __call__(self, method, params):
+        self.calls.append((method, dict(params)))
+        return self.reply(method, params)
+
+    def methods(self):
+        return [m for m, _ in self.calls]
+
+
 class FakeTelegram:
     """Stands in for TelegramClient: feed it incoming messages, read what was sent."""
 

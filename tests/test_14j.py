@@ -1,13 +1,11 @@
 """Task 14j: a warm-up before the first exercise, stretching after the last, and a "Finish
 session" button that closes the workout. Made-up data only."""
 
-import json
 from datetime import datetime
 
-import httpx
 import pytest
 
-from fakes import FakeTelegram, tool_use
+from fakes import FakeApi, FakeTelegram, tool_use
 from gym_coach import reports
 from gym_coach.llm import HK
 from gym_coach.messages import WARM_UP, stretch_message, warm_up_message
@@ -142,13 +140,10 @@ def test_ordinary_replies_carry_no_keyboard(store):
 
 
 def test_client_sends_the_reply_markup_with_the_text():
-    seen = []
-
-    def handler(req):
-        seen.append(json.loads(req.read()))
-        return httpx.Response(200, json={"ok": True, "result": {}})
-    tg = TelegramClient("1:X", 42, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    api = FakeApi()
+    tg = TelegramClient("1:X", 42, transport=api)
     tg.send_message(42, "Stretch now", reply_markup=FINISH)
     tg.send_message(42, "plain")
+    seen = [params for _, params in api.calls]
     assert seen == [{"chat_id": 42, "text": "Stretch now", "reply_markup": FINISH},
                     {"chat_id": 42, "text": "plain"}]

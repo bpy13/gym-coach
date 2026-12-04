@@ -80,7 +80,9 @@ rather than deleting them). Nothing Brian didn't say is recorded as his decision
 - Claude's default, 2026-11-13: Python 3.12 in a conda env named `gym-coach`. Dependencies:
   the `anthropic` SDK only. The program calls Telegram's HTTP interface directly with `httpx`,
   which the SDK already installs. Tests use pytest with a fake Telegram and a fake Claude.
-  Reason: least new code and no extra library for a few HTTP calls.
+  Reason: least new code and no extra library for a few HTTP calls. Changed by Task R8
+  (2026-12-04, review rec 2): Telegram calls go through the shared `tg-bot` package (pinned by
+  tag in `environment.yml`); `httpx` stays for photo uploads only.
 - Claude's default, 2026-11-13: the bot starts at Windows logon through a scheduled task and
   runs with no window.
 - 2026-11-13, Brian: all personal data is git-ignored (logs, measurements, health notes,

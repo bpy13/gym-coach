@@ -27,6 +27,32 @@ here; a limit or trap we live with goes in `known-issues.md`. Each item in one p
 - Coach chat (Task 15): two identical sets after a bot reply that was not delivered are told
   apart only by the model (the prompt marks the undelivered line); no code check yet.
 
+- For the framework's `tg-bot` package (Task R8 moved this bot onto 0.1.0, the second bot after
+  reading-companion), what was hard or missing (R17b reads these):
+  - `Bot` handles one plain-text reply per message. This bot sends several per message (the
+    reply, then the next exercise with its pictures), reply keyboards (the "Finish session"
+    button) and messages from its scheduler thread (07:00 session, reminders), and it records
+    every line in its `chat` table. So it keeps its own poll loop and does not use `Bot`.
+  - No reply outbox the app can own: the `chat` table is this bot's outbox (an undelivered text
+    goes out later marked "(late)" or "(late, from Mon 16 Nov)", also after a restart). A
+    `Bot` hook to send and record through the app, or a `late_prefix(record)` callback, would
+    let it move.
+  - No photo upload (`sendPhoto`, `sendMediaGroup`, multipart): the bot keeps a small httpx
+    client for pictures (`telegram.py` `_upload`), with its own retry only while not connected.
+  - One `KeptConnection` serves every call under one lock, so a send from another thread waits
+    up to 50 s behind the long poll. The bot makes two `Telegram` objects, one for the poll and
+    one for sends; a second connection inside the package would remove that.
+  - `download_file` is one try; the bot wraps it in the 4-try loop (getFile and the download
+    only read, so a repeat is safe).
+  - `parse_update` names fewer kinds than the bot answers (audio, video, video note,
+    animation, contact, poll) and `Incoming` has no pairing; the bot keeps its own parsing and
+    first-sender pairing.
+  - `setup_logging` writes one file that never rotates; the bot keeps its rotating `bot.log`
+    and adds `RedactFilter` and the `NOISY` levels to it. A `max_bytes` option would cover it.
+  - The offset lives in `gym.db` (`telegram_offset`); `OffsetStore` is a JSON file, so it is
+    not used.
+  - Sends now retry after any network error, also when Telegram may already have the message
+    (a possible duplicate), where the old client retried only before the request left this PC.
 
 ## Later
 - `scripts/replay_day.py` cannot judge answers to photos: photos are not kept, so a photo

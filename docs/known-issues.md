@@ -91,3 +91,9 @@
   word); the last set with a word decides. A word the list misses counts as none, so the rep
   rule applies. `fix_past_set` changes an earlier day only after he names the set and the
   numbers (prompt rule, not code-checked); an added or removed set renumbers that day's sets.
+- Task R8 (2026-12-04): Telegram goes through the shared `tg-bot` package (0.1.0, pinned by tag
+  in `environment.yml`). `pip install` of that line clones the private framework repo (about 2
+  minutes, git credentials of this PC): run it in the background, not in a 2-minute shell call.
+  `conda run` does not pass stdin, so `conda run -n gym-coach python - <<EOF` runs nothing:
+  write the script to a file first. Tests fake tg_bot's transport (`tests/fakes.py` `FakeApi`);
+  only the photo-upload tests still fake httpx.

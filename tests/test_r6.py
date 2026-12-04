@@ -7,9 +7,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from tg_bot import auto_build
 
 from fakes import FakeClaude, FakeTelegram, tool_use
-from gym_coach import auto_build
 from gym_coach.app import App
 from gym_coach.coach import PROJECT, TOOLS
 from gym_coach.llm import Claude
@@ -164,16 +164,3 @@ def test_no_owner_chat_yet_sends_nothing(store, tmp_path):
     folder = outbox(tmp_path, "a.json", "Ready: x.")
     app.poll_once()
     assert tg.sent == [] and [f.name for f in folder.iterdir()] == ["a.json"]
-
-
-def test_the_copied_module_is_the_skill_template_unchanged():
-    from pathlib import Path
-
-    template = Path(".claude/skills/telegram-bot/templates/auto_build.py")
-    if not template.exists():
-        pytest.skip("shared skill not linked in this checkout")
-
-    def text(p):
-        return p.read_bytes().replace(b"\r\n", b"\n")
-
-    assert text(Path(auto_build.__file__)) == text(template)

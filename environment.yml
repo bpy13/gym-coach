@@ -4,3 +4,5 @@ channels:
 dependencies:
   - python=3.12
   - pip
+  - pip:
+      - "tg-bot @ git+https://github.com/bpy13/claude-workflow.git@tg-bot-v0.1.0#subdirectory=packages/tg-bot"

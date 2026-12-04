@@ -1,18 +1,16 @@
 """Task R2: the gaps against the shared telegram-bot skill. Made-up data, fake Telegram."""
 
-import json
 import logging
 import subprocess
 from pathlib import Path
 
-import httpx
 import pytest
 
-from fakes import FakeTelegram
+from fakes import FakeApi, FakeTelegram
 from gym_coach import app as app_module
 from gym_coach.boot import InstanceLock
 from gym_coach.config import Config
-from gym_coach.telegram import POLL_PAUSES_S, Incoming, TelegramClient
+from gym_coach.telegram import POLL_PAUSES_S, Incoming, TelegramClient, TelegramError
 from test_session_fixes import DAY, FlakyTelegram, build, report, say, store, turn  # noqa: F401 - store is a fixture
 
 TOKEN = "123:SECRET"
@@ -20,10 +18,15 @@ ME = 42
 REPO = Path(__file__).resolve().parent.parent
 
 
-def client(handler, **kw):
+def client(reply, **kw):
+    """`reply(method, params)`: tg_bot transport stand-in (no real call)."""
     sleeps: list[float] = []
-    http = httpx.Client(transport=httpx.MockTransport(handler))
-    return TelegramClient(TOKEN, ME, client=http, sleep=sleeps.append, **kw), sleeps
+    return TelegramClient(TOKEN, ME, transport=FakeApi(reply), sleep=sleeps.append,
+                          **kw), sleeps
+
+
+def ok(result):
+    return {"ok": True, "result": result}
 
 
 def update(uid, user=ME, **message):
@@ -100,11 +103,10 @@ def test_restart_does_not_log_the_same_set_twice(store):  # noqa: F811
     """Telegram re-delivers update 40 when asked from an old offset; the saved one skips it."""
     asked = []
 
-    def handler(req):
-        offset = json.loads(req.read()).get("offset")
+    def handler(method, params):
+        offset = params.get("offset")
         asked.append(offset)
-        result = [] if offset and offset > 40 else [update(40, text="press 10")]
-        return httpx.Response(200, json={"ok": True, "result": result})
+        return ok([] if offset and offset > 40 else [update(40, text="press 10")])
 
     first, _ = client(handler)
     app, _, _ = build(store, [report("Press", 10)], first)
@@ -124,11 +126,11 @@ def test_restart_does_not_log_the_same_set_twice(store):  # noqa: F811
 def test_long_poll_backs_off_then_resets():
     state = {"fail": 7}
 
-    def handler(req):
+    def handler(method, params):
         if state["fail"]:
             state["fail"] -= 1
-            raise httpx.ConnectError("eof", request=req)
-        return httpx.Response(200, json={"ok": True, "result": []})
+            raise TelegramError("getUpdates failed: could not connect: eof", network=True)
+        return ok([])
 
     tg, sleeps = client(handler)
     for _ in range(8):
@@ -143,8 +145,8 @@ def test_long_poll_backs_off_then_resets():
 # Rule 6: a message from another sender leaves a log line (no text, no id)
 
 def test_dropped_sender_is_logged(caplog):
-    def handler(req):
-        return httpx.Response(200, json={"ok": True, "result": [update(5, user=99, text="hi")]})
+    def handler(method, params):
+        return ok([update(5, user=99, text="hi")] if method == "getUpdates" else {})
 
     tg, _ = client(handler)
     with caplog.at_level(logging.INFO, logger="gym_coach.telegram"):
@@ -163,8 +165,8 @@ def test_dropped_sender_is_logged(caplog):
     ("document", {"document": {"file_id": "d"}}),
 ])
 def test_client_names_the_message_kind(kind, body):
-    def handler(req):
-        return httpx.Response(200, json={"ok": True, "result": [update(1, **body)]})
+    def handler(method, params):
+        return ok([update(1, **body)])
 
     tg, _ = client(handler)
     (got,) = tg.get_updates()

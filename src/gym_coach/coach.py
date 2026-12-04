@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from datetime import date
 
-from gym_coach import auto_build, meals, reports, targets, weights
+from tg_bot import auto_build
+
+from gym_coach import meals, reports, targets, weights
 from gym_coach.context import DEFAULT_PROFILE, profile_text
 from gym_coach.llm import HK
 

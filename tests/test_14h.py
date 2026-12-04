@@ -9,11 +9,10 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-import httpx
 import pytest
 from PIL import Image
 
-from fakes import FakeTelegram, tool_use
+from fakes import FakeApi, FakeTelegram, tool_use
 from gym_coach import reports
 from gym_coach.store import Store
 from gym_coach.telegram import TelegramClient, TelegramError
@@ -341,11 +340,7 @@ def test_failing_typing_action_is_ignored(store):
 
 
 def test_client_sends_the_typing_action():
-    seen = []
-
-    def handler(req):
-        seen.append((req.url.path, json.loads(req.read())))
-        return httpx.Response(200, json={"ok": True, "result": True})
-    tg = TelegramClient("1:X", 42, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    api = FakeApi()
+    tg = TelegramClient("1:X", 42, transport=api)
     tg.send_chat_action(42)
-    assert seen == [("/bot1:X/sendChatAction", {"chat_id": 42, "action": "typing"})]
+    assert api.calls == [("sendChatAction", {"chat_id": 42, "action": "typing"})]

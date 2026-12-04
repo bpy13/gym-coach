@@ -1,8 +1,7 @@
 """Shared test setup."""
 
 import pytest
-
-from gym_coach import auto_build
+from tg_bot import auto_build
 
 
 @pytest.fixture(autouse=True)
