@@ -205,3 +205,4 @@ Surveyed 2026-11-28 (commit f496d13); fixed in Task R2 the same day unless marke
 - Rule 20, a test per free-text example in the spec: not checked here (open).
 
 Tests for the fixes: `tests/test_r2.py`.
+- Rule 21, auto-build requests: not built yet; Task R6 in `docs/plans/requests.md` (2026-12-04).
