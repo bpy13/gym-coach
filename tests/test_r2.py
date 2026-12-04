@@ -1,7 +1,6 @@
 """Task R2: the gaps against the shared telegram-bot skill. Made-up data, fake Telegram."""
 
 import logging
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -266,17 +265,16 @@ def test_lock_writes_the_pid_file(tmp_path):
         lock.release()
 
 
-def test_restart_script_exists_and_parses():
-    script = REPO / "tools" / "restart-gym-coach.ps1"
-    assert script.exists()
-    text = script.read_text(encoding="utf-8")
-    for needed in ("gym-coach-bot", "bot.pid", "bot started", "Traceback", "Start-ScheduledTask"):
-        assert needed in text
-    check = ("$e=$null; [System.Management.Automation.Language.Parser]::ParseFile("
-             f"'{script}', [ref]$null, [ref]$e) | Out-Null; $e.Count")
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", check],
-                         check=False, capture_output=True, text=True, timeout=60)
-    assert out.stdout.strip() == "0", out.stdout + out.stderr
+# Task R9: the bot runs through the shared service script; its guards live in service.json
+
+def test_service_json_keeps_the_bot_guards():
+    import json
+    svc = json.loads((REPO / "service.json").read_text(encoding="utf-8"))["services"][0]
+    assert svc["task"] == "gym-coach-bot"
+    assert svc["pidFile"] == "data\\bot.pid" and svc["match"] == "-m gym_coach"
+    assert svc["startedPattern"] == "bot started" and "Traceback" in svc["errorPattern"]
+    assert svc["busyPattern"] == " received " and svc["busyMinutes"] == 15
+    assert svc["command"][0].endswith("pythonw.exe") and svc["command"][1:] == ["-m", "gym_coach"]
 
 
 # The mangled log path in CLAUDE.md

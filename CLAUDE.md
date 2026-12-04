@@ -31,19 +31,17 @@ Read these before substantial changes:
 - Before every commit, check `git status` for personal files that slipped past `.gitignore`.
 
 ## The live bot (learned in Brian's chat session, 2026-11-17 to 2026-11-23)
-- The bot runs on this PC all the time, started by the scheduled task `gym-coach-bot`. Restart
-  it with `powershell -NoProfile -File tools\restart-gym-coach.ps1`, never as your own child
-  process: it stops the task, ends the process in `data\bot.pid` (and any other `-m gym_coach`
-  python), starts the task, waits for "bot started" in `data\bot.log` and watches it 3 minutes
-  for a traceback (exit 0 = serving cleanly). Do it when code changes, but not while Brian is
-  mid-workout: the script refuses when his last message is under 15 minutes old (`-Force`
-  overrides; the `chat` table shows his last message). A bot started by hand holds the lock, so
-  the task's start then exits 1.
-- Watcher: the scheduled task `gym-coach-watch` runs `tools\watch-gym-coach.ps1` every 5 minutes
-  and at log-on; if the process in `data\bot.pid` is gone it calls the restart script with
-  `-Force` and logs one line (alive / restarted) to `data\watch.log`. Register it with
-  `powershell -NoProfile -File tools\register-gym-coach-watch.ps1`; stop and remove it with the
-  same command plus `-Remove` (or `Disable-ScheduledTask gym-coach-watch` to pause it).
+- The bot runs on this PC all the time, started by the scheduled task `gym-coach-bot`
+  (described in `service.json`; the shared script `svc.ps1` installs, restarts and checks it).
+  Restart it with `powershell -NoProfile -File C:\Users\brian\OneDrive\Documents\workspace\repo\.claude\tools\svc.ps1 restart -Project gym-coach`, never as your own child process: it stops
+  the task and every bot process (`data\bot.pid`, any `-m gym_coach` python), starts the task,
+  waits for "bot started" in `data\bot.log` and watches it for a traceback (`-WatchSeconds`,
+  default 60; exit 0 = serving cleanly). Do it when code changes, but not while Brian is
+  mid-workout: it refuses when his last message is under 15 minutes old (`-Force` overrides; the
+  `chat` table shows his last message). Also `svc.ps1 status -Project gym-coach`, `install`,
+  `stop`. A bot started by hand holds the lock, so the task's start then exits 1.
+- Watching: the orchestrator's health watch keeps the bot running. The old `gym-coach-watch`
+  task and its scripts are gone (Task R9).
 - Data is in `data/gym.db`: sets, meals, body numbers, cardio, the full chat (`chat`, kept for
   good) and a `trace` row per message (what the bot understood, seconds per step). Telegram does
   not let a bot read old messages, so this table is the only record of what he typed.

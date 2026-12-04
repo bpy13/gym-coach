@@ -125,13 +125,12 @@ Sunday weekly review is not built (open-items.md, "Weekly review (milestone 3)")
   The process id goes in `data/bot.pid` (Windows will not let another process read the locked
   lock file).
   Scheduled task name: `gym-coach-bot`, a logon task that starts `pythonw.exe -m gym_coach`
-  directly at priority 4 (`scripts/install-logon-task.ps1`).
-- Restart: `powershell -NoProfile -File tools\restart-gym-coach.ps1`. It refuses when his last
-  message ("received" in the log) is under 15 minutes old (`-Force` overrides), stops the task,
-  ends the process in `data/bot.pid` and any other python running `-m gym_coach`, starts the
-  task, waits up to 120 s for "bot started", then watches the log 180 s (`-WatchSeconds`) for a
-  traceback or ERROR line and checks the process stays alive. Exit 0 only when it serves
-  cleanly. Never as a worker's child.
+  directly at priority 4 (installed by `svc.ps1 install` from `service.json`).
+- Restart: `powershell -NoProfile -File C:\Users\brian\OneDrive\Documents\workspace\repo\.claude\tools\svc.ps1 restart -Project gym-coach`. It refuses when his last message ("received" in
+  the log) is under 15 minutes old (`-Force` overrides), stops the task and every bot process
+  (`data/bot.pid`, any python running `-m gym_coach`), starts the task, waits for "bot started",
+  then watches the log (`-WatchSeconds`) for a traceback or ERROR line. Exit 0 only when it
+  serves cleanly. Never as a worker's child.
 - Offset and outbox: after each message is handled (or fails), the next update offset is saved
   in the `kv` row `telegram_offset` (`app.py` `poll_once`), and a start asks Telegram from it,
   so a restart never handles a message twice. A message whose handling raised is not retried.

@@ -1,7 +1,7 @@
 # Known issues
 
 - The logon task `gym-coach-bot` is registered and runs the bot (restarted through it by the
-  workers; see CLAUDE.md "The live bot"). Re-run `scripts\install-logon-task.ps1` only after the
+  workers; see CLAUDE.md "The live bot"). Re-run `svc.ps1 install -Project gym-coach` only after the
   script itself changes.
 - Task 11 live check (2026-11-16): the bot runs from the logon task on the Task 9g fix. The owner
   is paired. The first week (5 days) is stored as `proposed`; no exercise uses equipment outside

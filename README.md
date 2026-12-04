@@ -22,13 +22,11 @@ It answers only the one Telegram account you allow.
 - Check settings: `conda run -n gym-coach python -m gym_coach --check`
 - Start the bot: `conda run -n gym-coach python -m gym_coach` (a second copy exits at once;
   the log is `data\bot.log`).
-- Start at logon with no window: run `scripts\install-logon-task.ps1` once. It registers the task
-  `gym-coach-bot`, which starts `pythonw.exe -m gym_coach` directly (no powershell or console
-  in between), so `Stop-ScheduledTask gym-coach-bot` really ends the bot. If you registered the
-  task with an older version of the script, run it again.
-- Restart the bot: `powershell -NoProfile -File tools\restart-gym-coach.ps1`. It ends the
-  running bot, starts the task again and checks the log for 3 minutes; it refuses while you are
-  messaging the bot (a message in the last 15 minutes) unless you add `-Force`.
+- Start at logon with no window: run `powershell -NoProfile -File C:\Users\brian\OneDrive\Documents\workspace\repo\.claude\tools\svc.ps1 install -Project gym-coach` once. It registers the
+  task `gym-coach-bot` from `service.json`.
+- Restart the bot: `powershell -NoProfile -File C:\Users\brian\OneDrive\Documents\workspace\repo\.claude\tools\svc.ps1 restart -Project gym-coach`. It ends the running bot, starts the task
+  again and checks the log; it refuses while you are messaging the bot (a message in the last
+  15 minutes) unless you add `-Force`. `status` shows whether it runs.
 
 - Machine photos: each session message (and the first session of a proposal) is preceded by one
   album with the photo of each exercise's machine, taken from the photo ids in
