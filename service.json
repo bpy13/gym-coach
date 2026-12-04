@@ -1,0 +1,17 @@
+{
+  "services": [
+    {
+      "name": "bot",
+      "task": "gym-coach-bot",
+      "command": ["C:\Users\brian\miniconda3\envs\gym-coach\pythonw.exe", "-m", "gym_coach"],
+      "log": "data\bot.log",
+      "startedPattern": "bot started",
+      "errorPattern": "Traceback| ERROR ",
+      "pidFile": "data\bot.pid",
+      "match": "-m gym_coach",
+      "busyPattern": " received ",
+      "busyMinutes": 15,
+      "startTimeoutSeconds": 120
+    }
+  ]
+}
