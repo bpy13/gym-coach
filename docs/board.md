@@ -1,6 +1,7 @@
 # Board: gym-coach
 
 ## Workers
+- slot 1: Task R7, copying auto_build template (building)
 
 ## Ready to build
 
