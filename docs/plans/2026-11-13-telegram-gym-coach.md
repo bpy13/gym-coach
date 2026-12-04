@@ -440,7 +440,7 @@ still wait for Task 11.
   - What: find where it hangs (for example `py-spy dump` on the live pid, or `python -X importtime -v -m gym_coach` with a separate data folder and a fake token so the real lock, database and chat are not touched), fix the cause, and make the start log its first line before anything that can block ("starting", then "bot started"), with a timeout on every network call made during start. A failing test first where the cause can be tested.
   - Done when: after a restart of the scheduled task, `data/bot.log` shows "bot started" within 2 minutes of the process start, twice in a row, and no error after; tests and ruff pass. If the worker's restart is refused, mark the task waiting on Brian's stop and start (`Stop-ScheduledTask gym-coach-bot`, then `Start-ScheduledTask gym-coach-bot`), and say so in the ENDED message. It must be up before 07:00 on 18 Nov (next session message).
 
-- [ ] **Task 14f: replies and pictures get lost when a Telegram call fails (bug, live)** (opus) `[parallel-ok]` (waiting: Brian's restart, 2026-11-17: code done, 172 tests and ruff pass; restart refused by the auto-mode check, orchestrator asked Brian and does the 2-hour bot.log check. (1) every send (text, album, single picture, file download) tries 4 times, pauses 1, 3, 8 s, only on ConnectError/ConnectTimeout/PoolTimeout (the request never left the PC), so an answered send is never repeated; the poll keeps its own 5 s pause. (2) `handle`: the reply, the exercise message and each picture part are guarded separately; a failed album falls back to its text, a failed reply still lets the exercise go out, a failed photo download answers "send it again". The "failing album still sends the text" test passed before the change (send_parts already fell back); the other three failed first. (3) Cause, 200 getMe calls per variant from this PC: a new connection per call failed 28 and 26 of 200 (IPv4-bound and default) in the TLS handshake, `SSL: UNEXPECTED_EOF_WHILE_READING`, median 0.84 to 0.85 s; a kept connection failed 0 of 200 (both), median 0.28 s. IPv4 = default: curl -6 cannot connect, no IPv6 route. DNS is a VPN's (103.86.96.100), so the cut is likely on that path (inferred). Kept: one kept connection, 30 s idle expiry (`new_http_client`); errors now log the cause text with the token removed. (4) log lines `received text (N chars)` / `received photo (caption N chars)` and `replied: M messages, P pictures, S s after receipt`. (5) the catalogue files lat pulldowns and low rows under cable: `kinds_of` adds cable for pulldown/low-row towers, ties prefer the closer name and two-handed variants; 'Lat pulldown' -> Wide-Grip Lat Pulldown, 'Seated low row' -> Seated Cable Rows, written into the stored sessions 19-29 Nov (illustration key only, no model call). (6) on the board. ConnectError lines today before the fix: 133 in 17.5 h, about 8 an hour; count after the restart to be written beside it by the orchestrator)
+- [ ] **Task 14f: replies and pictures get lost when a Telegram call fails (bug, live)** (opus) `[parallel-ok]` (waiting: Brian's restart, 2026-11-17: code done, 172 tests and ruff pass; restart refused by the auto-mode check, orchestrator asked Brian and does the 2-hour bot.log check. (1) every send (text, album, single picture, file download) tries 4 times, pauses 1, 3, 8 s, only on ConnectError/ConnectTimeout/PoolTimeout (the request never left the PC), so an answered send is never repeated; the poll keeps its own 5 s pause. (2) `handle`: the reply, the exercise message and each picture part are guarded separately; a failed album falls back to its text, a failed reply still lets the exercise go out, a failed photo download answers "send it again". The "failing album still sends the text" test passed before the change (send_parts already fell back); the other three failed first. (3) Cause, 200 getMe calls per variant from this PC: a new connection per call failed 28 and 26 of 200 (IPv4-bound and default) in the TLS handshake, `SSL: UNEXPECTED_EOF_WHILE_READING`, median 0.84 to 0.85 s; a kept connection failed 0 of 200 (both), median 0.28 s. IPv4 = default: curl -6 cannot connect, no IPv6 route. DNS is a VPN's (103.86.96.100), so the cut is likely on that path (inferred). Kept: one kept connection, 30 s idle expiry (`new_http_client`); errors now log the cause text with the token removed. (4) log lines `received text (N chars)` / `received photo (caption N chars)` and `replied: M messages, P pictures, S s after receipt`. (5) the catalogue files lat pulldowns and low rows under cable: `kinds_of` adds cable for pulldown/low-row towers, ties prefer the closer name and two-handed variants; 'Lat pulldown' -> Wide-Grip Lat Pulldown, 'Seated low row' -> Seated Cable Rows, written into the stored sessions 19-29 Nov (illustration key only, no model call). (6) on the board. ConnectError lines today before the fix: 133 in 17.5 h, about 8 an hour; count after the restart to be written beside it by the orchestrator) <!-- task id=14f wait=inbox model=opus parallel=1 -->
   - Brian, 2026-11-17 17:10: "Please check gym project, app not behaving nirmally". Facts from
     `data/bot.log` (orchestrator, 17:12): the bot runs (started 15:21:48) and its Claude calls
     answer 200, but calls to Telegram fail now and then with `ConnectError`: 221 such lines in
@@ -475,7 +475,7 @@ still wait for Task 11.
     `sending pictures failed` without a later successful send, and the count of
     `ConnectError` lines per hour written beside today's (about 8 an hour).
 
-- [ ] **Task 14g: what the 17 Nov session shows beyond lost sends (bug, live)** (opus) `[parallel-ok]` (waiting: next real session, Thu 19 Nov; code on main and bot restarted 17:40:39 on it; orchestrator reads the `chat` table and `data/bot.log`)
+- [ ] **Task 14g: what the 17 Nov session shows beyond lost sends (bug, live)** (opus) `[parallel-ok]` (waiting: next real session, Thu 19 Nov; code on main and bot restarted 17:40:39 on it; orchestrator reads the `chat` table and `data/bot.log`) <!-- task id=14g wait=other model=opus parallel=1 -->
   - Brian, 2026-11-17: "Can you see the conversation? If so you should be able to figure out
     along with the gym app trace and log". The bot keeps no message text and the orchestrator
     cannot read his Telegram, so the session was rebuilt from `data/gym.db` (read-only) and
@@ -541,7 +541,7 @@ still wait for Task 11.
     an undelivered reply logs once; "same again" logs the last set again): every message of his has a delivered
     reply, the pointer matches the sets logged, and no new week appears unless he asked.
 
-- [ ] **Task 14h: Brian's 17 Nov list: traces, photo kinds, own exercises, no surprise weeks, faster replies (bug, live)** (opus) (Brian's direct instructions, 2026-11-17 evening; built in his chat session, not by a worker)
+- [ ] **Task 14h: Brian's 17 Nov list: traces, photo kinds, own exercises, no surprise weeks, faster replies (bug, live)** (opus) (Brian's direct instructions, 2026-11-17 evening; built in his chat session, not by a worker) <!-- task id=14h model=opus -->
   - Brian, 2026-11-17: "the image is supposed to be a gym query but the bot confuses it as
     meal. Please fix that"; "the bot should also save chat history for debugging purpose, not
     just the interpreted set. What if I made a typo"; "fix slow replies"; at the third lat
@@ -590,7 +590,7 @@ still wait for Task 11.
   - Done when: failing tests first for (2) to (8); tests and lint pass; the bot restarted on
     the new code; one real message checked in the chat and trace tables.
 
-- [ ] **Task 14i: the whole workout in view (bug, live)** (opus) needs: Task 14h (same files)
+- [ ] **Task 14i: the whole workout in view (bug, live)** (opus) needs: Task 14h (same files) <!-- task id=14i needs=14h model=opus -->
   - Brian, 2026-11-17: "I've already proposed for the bot to keep history, at least throughout
     the gym session. I can prompt to start the session which has context"; on how a workout
     starts: "sure, default, it should intelligently pick up if gym session has already
@@ -624,7 +624,7 @@ still wait for Task 11.
   - Done when: failing tests first; tests and lint pass; the bot restarted; the next real
     workout checked in the chat and trace tables.
 
-- [ ] **Task 14j: warm-up first, stretching last, a button to finish** (opus) needs: Task 14i (same files)
+- [ ] **Task 14j: warm-up first, stretching last, a button to finish** (opus) needs: Task 14i (same files) <!-- task id=14j needs=14i model=opus -->
   - Brian, 2026-11-17: "at the end of the session, the bot should remind me to do stretching,
     and when I am done there should be a simple way to close the gym session"; "I find that I
     am not sweating enough during the last gym session. Please include warm up exercises such
@@ -680,7 +680,7 @@ still wait for Task 11.
   - Notes: points (2) to (4) are the orchestrator's reading (2026-11-24; Brian may change them). He may still be mid-workout: restart between his messages. Do not send him a message.
   - Result (slot 1, 2026-11-24): `messages.exercise_line` shows "(last time, 17 Nov: 21 kg x 15, 28 kg x 12, 28 kg x 15)" or "(no earlier record)" and no weight; `weights.with_last_time` adds it to every strength session the router, scheduler and proposal show (never stored); the coach context keeps the weight and today's reading behind "if he asks"; SYSTEM says confirm, name what is left, nothing more; the proposal drops its weight lines. 415 tests pass (12 new in `tests/test_14o.py`, 10 of them failing on the old code; 16 older tests now expect the new form), ruff clean. Replay #234-#248 through claude-haiku-5-5 on a copy of the db (state at 18:44:37): no reply names a weight or rep count to do; #248 "Set 2 is saved: 35 kg x 12. One set of chest press left." US$0.0108. Bot restarted through `gym-coach-bot` at 19:48:31, "bot started", no error for 3 minutes.
 
-- [ ] **Task 16: live check of meals** needs: Task 13, Task 14 (slot 1 only) (checkpoint) (waiting: inbox, 2026-11-16: bot restarted through the scheduled task at 15:31 on the Task 12-14 code, log clean; Brian sends one real meal photo at a real meal or session, question in docs/inbox.md. Slot 1 never committed this mark; the orchestrator restored it)
+- [ ] **Task 16: live check of meals** needs: Task 13, Task 14 (slot 1 only) (checkpoint) (waiting: inbox, 2026-11-16: bot restarted through the scheduled task at 15:31 on the Task 12-14 code, log clean; Brian sends one real meal photo at a real meal or session, question in docs/inbox.md. Slot 1 never committed this mark; the orchestrator restored it) <!-- task id=16 needs=13,14 wait=inbox slot=1 -->
   - Done when: Brian sends one real meal photo and gets an estimate and a daily total; the
     month's cost in `/cost` rose by less than US$0.01 for that photo; the card asks Brian
     whether the estimate looked reasonable.
@@ -701,7 +701,7 @@ still wait for Task 11.
 
 ## Phase 3 – Weekly review (sonnet)
 
-- [ ] **Task 17: progress numbers** needs: Task 16
+- [ ] **Task 17: progress numbers** needs: Task 16 <!-- task id=17 needs=16 -->
   - Files: create `src\gym_coach\progress.py`, `tests\test_progress.py`; modify
     `src\gym_coach\router.py`.
   - Done when: tests pass: `/progress` returns, for the last four weeks, sessions done out of
@@ -709,7 +709,7 @@ still wait for Task 11.
     daily kcal and protein; weeks with no data show "no data", not zero.
   - Notes: pure code from the database, no model call.
 
-- [ ] **Task 18: weekly review and next week's plan** needs: Task 17
+- [ ] **Task 18: weekly review and next week's plan** needs: Task 17 <!-- task id=18 needs=17 -->
   - Files: create `src\gym_coach\review.py`, `tests\test_review.py`; modify
     `src\gym_coach\scheduler.py`, `src\gym_coach\planner.py`.
   - Done when: tests pass with FakeClaude and a fake clock: Sunday 20:00 sends one review and
@@ -723,7 +723,7 @@ still wait for Task 11.
     the 0.5–1% rule. The code computes each exercise's next weight; the model only words the
     review and may swap an exercise for an equivalent on available equipment.
 
-- [ ] **Task 19: live check of the review** needs: Task 18 (slot 1 only) (checkpoint)
+- [ ] **Task 19: live check of the review** needs: Task 18 (slot 1 only) (checkpoint) <!-- task id=19 needs=18 slot=1 -->
   - Done when: a review triggered by hand (`python -m gym_coach --review-now`) arrives in
     Brian's chat from his real records, and the card asks him whether the review and next
     week's plan read sensibly; `pytest -q` and `ruff check .` pass.
