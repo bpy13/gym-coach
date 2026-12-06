@@ -97,3 +97,12 @@
   `conda run` does not pass stdin, so `conda run -n gym-coach python - <<EOF` runs nothing:
   write the script to a file first. Tests fake tg_bot's transport (`tests/fakes.py` `FakeApi`);
   only the photo-upload tests still fake httpx.
+- Task R10 (2026-12-06): `tg-bot` is pinned at 0.3.0. The coach prompt gets the last 6
+  messages from `data/history.jsonl` that today's chat (or the open workout's) does not hold.
+  `History` keeps no time, so each entry's text starts "[YYYY-MM-DD HH:MM] " (`router.stamp`);
+  a message is matched to its chat row by that minute and its text. Limits: the date check of
+  `skip_day`/`move_session` (`coach.named`) knows today, tomorrow, weekday names (two weeks
+  ahead), "3 Dec", "Dec 3rd", "3/12" and ISO dates; "next week" or "in three days" is not a
+  date, so the model has to ask. In the Bash tool, a heredoc turned `\\b` into a backspace
+  character in a patched source file; patch Python sources with the Edit tool, or check with
+  `grep -c $'\b'`.

@@ -42,14 +42,20 @@ Handled in `router.py` `_handle`; no model call except `/propose`.
 ## Free-text intents
 Everything that is not a command, "start" or the button goes to one coach conversation
 (`router.py` `_coach` -> `coach.py` `Coach.reply` -> `llm.py` `Claude.converse`). The fast
-model reads the message with today's chat and session, calls tools, and writes the reply. The
+model reads the message with today's chat and session, the recent messages from earlier days
+and the coming sessions, calls tools, and writes the reply. The
 code enforces the hard rules inside each tool (`ToolRefused` goes back to the model with the
 valid choices). Examples are from the README, the coach prompt and decisions.md.
 
 | Intent | Examples | What it saves (tool) | Reply (example) |
 |---|---|---|---|
 | Log sets | "chest press 35 kg 10 10 8", "35 for 12", "3rd set 40 x 10" | `logged_sets` (`log_sets`; own exercise with `own: true`) | confirms the numbers logged and what is left; a far-off weight asks "typo?" |
-| Move on | "next", "done", "skip" | `kv` flow pointer (`show_exercise`) | short reply, then the next exercise card with pictures |
+| Move on | "next", "done" | `kv` flow pointer (`show_exercise`) | short reply, then the next exercise card with pictures |
+| A short word that could mean several things | "skip" hours after the 07:00 message | nothing until he answers | one question: "Skip the warm-up, this exercise, or the whole session today?" (no keyword rule; read with the recent messages, Task R10) |
+| Skip a later day | "skip Thursday", or "skipping, still sore" with the reason given days before | that day's `plan_sessions` status `skipped` (`skip_day`; the date must be named in his message or the recent messages, or be his next planned session) | "Skipped Thursday's session." |
+| Move a session | "move today's session to tomorrow" | the `plan_sessions` row moves (`move_session`; the new date must be in his message; refused when that day has a session, or is at the other gym without the exercises' equipment) | "Moved to tomorrow." |
+| Today's plan, cost | "what's on today?", "how much have I spent this month?" | nothing (`show_today` sends the /today text, `month_cost` the /cost text) | the same text as the command |
+| Plan a week now | "plan next week now" | after his yes: the proposed or next week (`propose_week`, as /propose; about US$0.07, so the first call only asks) | "That costs about US$0.07. Shall I plan it now?", then the week |
 | Swap, drop or reweight today's exercise | "swap the leg press for lunges" | today's `plan_sessions` row (`swap_exercise`, `drop_exercise`, `set_weight`) | says the change |
 | Log cardio | "jogged 45 min, 6 km"; a Strava summary picture | `cardio` (`log_cardio`); day marked done | distance, time and pace |
 | Log a meal | a photo with no caption; "chicken rice for lunch" | `meals` estimate only, never the image (`log_meal`, `meals.py`) | kcal and protein against the day's targets |
@@ -92,8 +98,11 @@ Other replies with no model call (`app.py` `_handle`, `NOT_TEXT`), each with a n
   updates it (Task 14q, 2026-11-25)
 
 - How text is understood: three exact-match rules first (slash commands, the word "start",
-  the "Finish session" button), then the coach call. Model: `MODEL_FAST`, default
-  `claude-haiku-5-5`, with 20 tools defined by JSON input schemas (`coach.py` `TOOLS`); final
+  the "Finish session" button), then the coach call. No other keyword rule: a short word
+  ("skip", "next") is read by the model with the recent messages (Task R10). Model:
+  `MODEL_FAST`, default `claude-haiku-5-5`, with 26 tools defined by JSON input schemas
+  (`coach.py` `TOOLS`; every action the bot can do, including those of /today, /cost and
+  /propose); final
   reply is free text. Up to 6 tool rounds (`llm.py` `MAX_TOOL_ROUNDS`). Photos without a
   caption outside a workout go first to a meal-estimate JSON call (`meals.py`, `claude.json`,
   retried once on bad JSON).
@@ -101,6 +110,13 @@ Other replies with no model call (`app.py` `_handle`, `NOT_TEXT`), each with a n
   the whole open workout (`router.py` `context`, `CHAT_LINES`), with undelivered bot lines
   marked, plus the session state and the exercise shown now. Corrections are resolved by the
   model against that context and the logged sets.
+- Recent messages across days (Task R10): the app keeps the last 20 messages, both sides
+  (his messages, replies, the 07:00 and other scheduled messages), in `data/history.jsonl`
+  (`tg_bot.understand.History`, each line with its time in front). Each coach call gets the
+  last 6 of them that the chat part does not already hold, with their day and time, so a
+  reason he gave the evening before still counts the next day. The coming 7 days' sessions
+  are in the prompt too. `propose_week` keeps when it asked in `kv` (`ask:propose_week`); his
+  yes must come within 30 minutes in a later message.
 
 ## Messages the bot sends unasked
 From `scheduler.py` (checked every minute; a `kv` marker `sent:<kind>:<day>` stops repeats;

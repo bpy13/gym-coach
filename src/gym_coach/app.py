@@ -10,6 +10,7 @@ from pathlib import Path
 
 from tg_bot import auto_build
 from tg_bot.client import Typing
+from tg_bot.understand import History
 
 from gym_coach.albums import exercise_parts, session_parts
 from gym_coach.boot import AlreadyRunning, InstanceLock, setup_logging, start  # noqa: F401
@@ -18,7 +19,7 @@ from gym_coach.config import Config
 from gym_coach.illustrations import Illustrations
 from gym_coach.llm import HK, Claude, LazyAnthropic
 from gym_coach.messages import exercise_line
-from gym_coach.router import Router
+from gym_coach.router import Router, stamp
 from gym_coach.scheduler import Scheduler
 from gym_coach.store import Store
 from gym_coach.telegram import TelegramClient, TelegramError
@@ -125,21 +126,24 @@ class App:
         send that works today (without its `reply_markup`). Raises when the send fails."""
         with self._send_lock:
             self._send_late(chat_id)
-            row = self.store.add_chat(self._stamp(), "out", text, delivered=False, kind=kind)
+            when = self._stamp()
+            row = self.store.add_chat(when, "out", text, delivered=False, kind=kind)
             if reply_markup is None:
                 self.telegram.send_message(chat_id, text)
             else:  # the "Finish session" button, or its removal (Task 14j)
                 self.telegram.send_message(chat_id, text, reply_markup=reply_markup)
             self.store.set_chat_delivered(row)
+            self._remember("bot", when, text)
             self._count[0] += 1
 
     def _pictures(self, chat_id: int, images: list, caption: str) -> None:
         with self._send_lock:
             self._send_late(chat_id)
-            row = self.store.add_chat(self._stamp(), "out", caption, delivered=False,
-                                      kind="pictures")
+            when = self._stamp()
+            row = self.store.add_chat(when, "out", caption, delivered=False, kind="pictures")
             self.telegram.send_pictures(chat_id, images, caption)
             self.store.set_chat_delivered(row)
+            self._remember("bot", when, caption)
             self._count[0] += 1
             self._count[1] += len(images)
 
@@ -156,6 +160,7 @@ class App:
                 log.warning("late reply still not sent; kept for the next send")
                 return
             self.store.set_chat_delivered(row["id"], late=True)
+            self._remember("bot", row["timestamp"], row["text"])
             self._count[0] += 1
             log.info("sent a late reply")
 
@@ -164,6 +169,18 @@ class App:
             self._trace["chat_row"] = self.store.add_chat(received, "in", text)
         except Exception:
             log.exception("recording the message failed")
+        self._remember("owner", received, text)
+
+    def _remember(self, who: str, when: str, text: str) -> None:
+        """Keep a message in the router's History (both sides, across days, Task R10), with
+        its time in front (see `router.stamp`). Never raises: history never stops a reply."""
+        history = getattr(self.router, "history", None)
+        if history is None or not text:
+            return
+        try:
+            history.add(who, stamp(when, text))
+        except Exception:
+            log.exception("keeping the message in the history failed")
 
     def _handle(self, incoming) -> None:
         self.store.set("chat_id", str(incoming.chat_id))
@@ -315,6 +332,18 @@ def late_mark(timestamp: str, today) -> str:
     return f"(late, from {day:%a} {day.day} {day:%b}) "
 
 
+def seed_history(history: History, store: Store) -> History:
+    """A history file that does not exist yet starts with the last delivered chat rows, both
+    sides (the chat table holds them from before Task R10). Returns `history`."""
+    if history.path.exists():
+        return history
+    rows = store.chat_after(max(0, store.last_chat_id() - 2 * history.keep))
+    for r in [r for r in rows if r["direction"] == "in" or r["delivered"]][-history.keep:]:
+        history.add("owner" if r["direction"] == "in" else "bot",
+                    stamp(r["timestamp"], r["text"]))
+    return history
+
+
 def run_forever(app: App, scheduler: Scheduler, should_stop=lambda: False,
                 sleep=time.sleep) -> None:
     """Scheduler in a thread; poll loop here. An unexpected error pauses 30 s, then retries."""
@@ -340,6 +369,7 @@ def build(config: Config) -> tuple[App, Scheduler, Store]:
     router = Router(store, claude, config.model_fast, config.model_coach,
                     illustrations=illustrations)
     router.owner_id = config.telegram_allowed_user_id  # else the paired owner (rule 21)
+    router.history = seed_history(History(data / "history.jsonl"), store)  # R10
     owner = config.telegram_allowed_user_id
     if owner is None and store.get("owner_id"):
         owner = int(store.get("owner_id"))

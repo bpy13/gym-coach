@@ -6,15 +6,18 @@ goes back to the model so it can fix its own call."""
 
 from __future__ import annotations
 
-from datetime import date
+import re
+from datetime import date, datetime, timedelta
 
 from tg_bot import auto_build
 
 from gym_coach import meals, reports, targets, weights
-from gym_coach.context import DEFAULT_PROFILE, profile_text
+from gym_coach.context import DEFAULT_PROFILE, gym_for, profile_text
 from gym_coach.llm import HK
 
 FLOW_KEY = "flow:"  # + day: index of the exercise shown now (kv); absent = not started
+PROPOSE_ASKED = "ask:propose_week"  # when propose_week last returned its question (Task R10)
+PROPOSE_WINDOW = timedelta(minutes=30)  # his yes must come this soon after the question
 
 SYSTEM = """You are Brian's personal gym coach, chatting with him on Telegram. Talk like a good
 personal trainer standing next to him: warm, direct, brief.
@@ -40,8 +43,18 @@ personal trainer standing next to him: warm, direct, brief.
   average heart rate if shown. Never estimate it as a meal. In your reply say the distance, the time and the
   pace from the tool result. A second picture of the same run: call log_cardio again with
   what it shows; the code updates the saved run instead of adding one.
-- "next", "done" or "skip" during the session means show_exercise with "next"; after the
-  warm-up it ends the warm-up and the first exercise follows.
+- Read every message with the chat and the recent messages (they can be days old; each has
+  its time). If the bot's last message asked something, his message most likely answers it. A
+  reason he gave earlier ("I strained my chest, I'll rest") still holds for a later message.
+- A short word ("skip", "next", "done") is read with the recent messages and the session
+  state: it can mean the warm-up, the exercise shown now, or the whole day. When it could
+  mean more than one, ask one short question naming them (e.g. "Skip the warm-up, this
+  exercise, or the whole session today?"), and act once he answers.
+- Dates and numbers come only from his message or the recent messages, never from a guess.
+  To skip a later day use skip_day; to move a session use move_session (the new date must
+  be in his message); a refused call says why.
+- A new week's plan (propose_week) costs money: the first call only returns the question to
+  ask him; call it again only after he says yes.
 - The warm-up is the fixed routine in the session state; never make up another warm-up.
   Call start_workout when he asks to begin, asks for the warm-up, or asks for today's
   schedule on a strength day whose warm-up is "not sent yet"; the code sends the routine.
@@ -91,7 +104,7 @@ and reading; {"kind": "refuse", ...} is refuse_request with reason. Use them onl
 the other tools can do what he asks; never reply that you can't do something without one of
 them. Its result is sent as your reply.""")
 
-READ_ONLY = {"past_sets"}  # tools that change nothing
+READ_ONLY = {"past_sets", "show_today", "month_cost"}  # tools that change nothing
 PROJECT = "gym-coach"  # this project's name in the orchestrator's projects.json (rule 21)
 BODY_JUMP_KG = 5.0  # kg from his last weight: log_body asks first
 
@@ -158,6 +171,21 @@ TOOLS = [
           "warm-up is done) after your reply."),
     _tool("finish_workout", "Close today's workout; the code sends the summary."),
     _tool("skip_today", "He skips today's whole session."),
+    _tool("skip_day", "He skips the session of a LATER day (not today: use skip_today). The "
+          "date must be named in his message or the recent messages, or be his next planned "
+          "session.",
+          {"date": {"type": "string", "description": "YYYY-MM-DD, after today"}}, ["date"]),
+    _tool("move_session", "Move a planned session (today's or a later one) to another date. "
+          "The new date must be named in his message.",
+          {"from_date": {"type": "string", "description": "YYYY-MM-DD of the session to move"},
+           "to_date": {"type": "string", "description": "YYYY-MM-DD, today or later, a day "
+                       "with no session"}}, ["from_date", "to_date"]),
+    _tool("show_today", "Send today's plan exactly as /today does (when he asks what is on "
+          "today)."),
+    _tool("month_cost", "Send this month's AI cost exactly as /cost does."),
+    _tool("propose_week", "Write a new week's plan now, as /propose does (the proposed week, "
+          "else next week), with any kept plan note. Costs about US$0.07: the first call "
+          "only says to ask him; call it again after his yes."),
     _tool("log_meal", "Estimate and save a meal he ate.",
           {"description": {"type": "string"},
            "use_photo": {"type": "boolean",
@@ -228,7 +256,7 @@ def _positive_int(value, field: str) -> int:
 def _changed(result: str) -> bool:
     """False for a tool result that says nothing was saved or changed."""
     low = result.lower()
-    return not (low.startswith(("not saved", "no change")) or "nothing changed" in low
+    return not (low.startswith(("not saved", "no change", "not run")) or "nothing changed" in low
                 or "; nothing logged" in low)
 
 
@@ -258,6 +286,38 @@ def _same_run(row: dict, minutes: float, distance: float | None) -> bool:
     return True
 
 
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def _label(d: date) -> str:
+    return f"{d:%a} {d.day} {d:%b}"  # "Sun 29 Nov"
+
+
+def named(text: str, when: date, sent: date) -> bool:
+    """True when `text`, sent on `sent`, names the day `when`: "today" / "tonight",
+    "tomorrow", its weekday (within the coming two weeks), "29 Nov", "Nov 29", "29/11" or
+    "2026-11-29". Code's check that a date came from his words (Task R10)."""
+    low = " ".join(str(text).lower().split())
+    ahead = (when - sent).days
+    words = set(re.findall(r"[a-z]+", low))
+    if ahead == 0 and words & {"today", "tonight"}:
+        return True
+    if ahead == 1 and words & {"tomorrow", "tmr", "tmrw", "tomorrows"}:
+        return True
+    if ahead == 2 and "day after tomorrow" in low:
+        return True
+    day_name = _WEEKDAYS[when.weekday()]
+    if 0 <= ahead <= 13 and words & {day_name, day_name[:3], day_name[:3] + "s",
+                                       day_name + "s"}:
+        return True
+    month = _MONTHS[when.month - 1]
+    n = when.day
+    patterns = [rf"\b{n}(st|nd|rd|th)?\s*(of\s+)?{month}", rf"\b{month}[a-z]*\.?\s*{n}(st|nd|rd|th)?\b",
+                rf"\b{n}\s*[/.]\s*{when.month}\b", when.isoformat()]
+    return any(re.search(pat, low) for pat in patterns)
+
+
 def _optional(data: dict, field: str) -> float | None:
     return None if data.get(field) is None else _positive(data[field], field)
 
@@ -283,6 +343,7 @@ class Coach:
         self._shown_here = False  # a show_exercise in this message already showed one
         self.text = ""  # the message, for a build request
         self.final: str | None = None  # a build or refusal notice: sent as the one reply
+        self._asked_here = False  # propose_week asked him in this message (never runs here)
 
     def reply(self, text: str) -> str:
         r = self.r
@@ -561,6 +622,114 @@ class Coach:
         self.r.store.set_plan_status(self.day, "skipped")
         reports.close_workout(self.r.store, self.day)
         return "Skipped today's session."
+
+    # actions /today, /cost and /propose do, and changes to later days (Task R10)
+    def _date(self, data: dict, field: str) -> date:
+        try:
+            return date.fromisoformat(str(data.get(field) or "").strip())
+        except ValueError:
+            raise ToolRefused(f"{field} must be YYYY-MM-DD, not {data.get(field)!r}.") from None
+
+    def _open_rows(self) -> list[dict]:
+        """Planned sessions from today on, up to 3 weeks, not done or skipped."""
+        today = date.fromisoformat(self.day)
+        return [s for s in self.r.store.plan_sessions(
+                    self.day, (today + timedelta(days=21)).isoformat())
+                if s["status"] not in ("done", "skipped")]
+
+    def _planned(self) -> str:
+        rows = self._open_rows()
+        listed = ", ".join(f"{_label(date.fromisoformat(s['date']))} ({s['date']}, "
+                           f"{s['kind']})" for s in rows) or "none"
+        return f"Open planned sessions from today: {listed}."
+
+    def t_skip_day(self, data: dict) -> str:
+        when = self._date(data, "date")
+        if when.isoformat() == self.day:
+            return self.t_skip_today(data)
+        if when.isoformat() < self.day:
+            raise ToolRefused(f"{when} is before today; only today or a later day can be "
+                              "skipped.")
+        session = self.r.store.plan_session(when.isoformat())
+        if not session or session["status"] in ("done", "skipped"):
+            raise ToolRefused(f"No open session on {_label(when)}. " + self._planned())
+        rows = self._open_rows()
+        next_one = next((s["date"] for s in rows if s["date"] > self.day), None)
+        said = [(self.day, self.text)] + self.r.said_lines(self.day)
+        if when.isoformat() != next_one and not any(
+                named(text, when, date.fromisoformat(sent)) for sent, text in said):
+            raise ToolRefused(f"{_label(when)} is not named in his message or the recent "
+                              "messages, and it is not his next planned session "
+                              f"({next_one or 'none'}). Ask him which day.")
+        self.r.store.set_plan_status(when.isoformat(), "skipped")
+        return f"Skipped the {session['kind']} session on {_label(when)} ({when})."
+
+    def t_move_session(self, data: dict) -> str:
+        r = self.r
+        src, dst = self._date(data, "from_date"), self._date(data, "to_date")
+        today = date.fromisoformat(self.day)
+        if src < today or dst < today:
+            raise ToolRefused("Both dates must be today or later.")
+        if src == dst:
+            raise ToolRefused("from_date and to_date are the same day.")
+        if not named(self.text, dst, today):
+            raise ToolRefused(f"{_label(dst)} ({dst}) is not named in his message; ask him "
+                              "which day to move it to.")
+        session = r.store.plan_session(src.isoformat())
+        if not session or session["status"] in ("done", "skipped"):
+            raise ToolRefused(f"No open session on {_label(src)}. " + self._planned())
+        if r.store.logged_sets(src.isoformat()) or r.store.cardio_on(src.isoformat()):
+            raise ToolRefused(f"He already logged training on {_label(src)}; it stays there.")
+        there = r.store.plan_session(dst.isoformat())
+        if there is not None:
+            raise ToolRefused(f"{_label(dst)} already has a {there['kind']} session "
+                              f"({there['status']}). Ask him whether to skip or move that one "
+                              "first.")
+        gym = gym_for(dst)
+        if gym != session["gym"] and session["exercises"]:
+            have = r._equipment(gym)
+            missing = [e["name"] for e in session["exercises"]
+                       if str(e.get("equipment", "")).strip().lower() not in have]
+            if missing:
+                raise ToolRefused(f"{_label(dst)} is a {gym} gym day, which lacks the "
+                                  f"equipment for: {', '.join(missing)}. Ask him for a "
+                                  f"{session['gym']} gym day instead.")
+        r.store.delete_plan_session(src.isoformat())
+        r.store.add_plan_session(dst.isoformat(), gym, session["kind"], session["status"],
+                                 session["exercises"])
+        if src == today:
+            reports.close_workout(r.store, self.day)
+        return (f"Moved the {session['kind']} session from {_label(src)} to {_label(dst)} "
+                f"({gym} gym).")
+
+    def t_show_today(self, data: dict) -> str:
+        text = self.r._today_text()
+        self.r.tail.append(("today's plan (as /today)", text))
+        return text
+
+    def t_month_cost(self, data: dict) -> str:
+        text = self.r.cost_text()
+        self.r.tail.append(("this month's cost (as /cost)", text))
+        return text
+
+    def t_propose_week(self, data: dict) -> str:
+        r = self.r
+        now = r._now().astimezone(HK)
+        asked = r.store.get(PROPOSE_ASKED) or ""
+        try:
+            fresh = (not self._asked_here and asked
+                     and now - datetime.fromisoformat(asked) <= PROPOSE_WINDOW)
+        except ValueError:
+            fresh = False
+        if not fresh:
+            r.store.set(PROPOSE_ASKED, now.isoformat(timespec="seconds"))
+            self._asked_here = True
+            return ("Not run yet: a new week's plan costs about US$0.07. Ask him whether to "
+                    "plan it now; call propose_week again only after he says yes.")
+        r.store.set(PROPOSE_ASKED, "")
+        text = r.propose_now()
+        r.tail.append(("the proposed week with every session", text))
+        return "The week's plan is written."
 
     def t_log_meal(self, data: dict) -> str:
         r = self.r

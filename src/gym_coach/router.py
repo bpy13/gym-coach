@@ -20,6 +20,8 @@ from gym_coach.messages import (
 )
 
 PENDING_CHANGE = "pending:plan_change"  # a future-week change kept for the next /propose
+RECENT_MESSAGES = 6  # history lines the coach sees beyond the chat part (Task R10)
+HISTORY_KEEP = 20  # history lines read to find those
 CHAT_LINES = 12  # today's chat lines each model call sees outside a workout (Task 14g)
 START_WORDS = {"start", "start workout", "start session"}  # open a workout (Task 14i)
 # The model wrote no reply and saved nothing: ask one question, never a dead end (R2)
@@ -64,6 +66,9 @@ class Router:
         self.chat_id: int | None = None
         self.owner_id: int | None = None
         self.requests_root = None
+        # the chat's recent messages across days (tg_bot.understand.History; the app fills it
+        # and sets it, Task R10); None: no recent-messages part in the prompt
+        self.history = None
         # keyword arguments for planner.propose (it falls back to data\ when they are None)
         self._planner_kw = {k: v for k, v in
                             (("profile_path", profile_path), ("equipment_path", equipment_path),
@@ -120,6 +125,11 @@ class Router:
             return ("Sorry, I could not reach the coach just now, so nothing is saved. Please "
                     "send it again in a minute; /today still works.")
 
+    def cost_text(self) -> str:
+        """The /cost reply (also the coach's month_cost, Task R10)."""
+        return (f"This month: US${self.claude.month_cost():.2f} "
+                f"of US${self.claude.ceiling_usd:g}.")
+
     def _ceiling_text(self) -> str:
         return (f"This month's US${self.claude.ceiling_usd:g} limit on AI calls is reached. "
                 "I can't read new messages until next month; /today and /cost still work.")
@@ -139,15 +149,11 @@ class Router:
         if command == "/today":
             return self._today_text()
         if command == "/propose":
-            note = self.store.get(PENDING_CHANGE) or None
-            reply = self._propose(note)
-            self.store.set(PENDING_CHANGE, "")
-            return reply
+            return self.propose_now()
         if command == "/progress":
             return "Progress numbers are coming soon."
         if command == "/cost":
-            return (f"This month: US${self.claude.month_cost():.2f} "
-                    f"of US${self.claude.ceiling_usd:g}.")
+            return self.cost_text()
         day = self._today().isoformat()
         word = text.lower().strip(" .!")
         if word in START_WORDS:
@@ -469,19 +475,70 @@ class Router:
         """The chat (every line of the open workout, else today's last lines; bot lines
         marked delivered or not) and today's session with the sets logged per exercise and
         the exercise shown now."""
-        since = self._workout_since(day)
-        if since is None:
-            rows, header = self.store.chat_lines(day, CHAT_LINES), "Today's chat so far"
-        else:
-            rows, header = self.store.chat_after(since), "The workout's chat since it opened"
+        rows, header = self._chat_rows(day)
         chat = []
         for r in rows:
             who = "Brian" if r["direction"] == "in" else (
                 "Bot" if r["delivered"] else "Bot (NOT delivered)")
             chat.append(f"{r['timestamp'][11:16]} {who}: {_one_line(r['text'])}")
         parts = [f"{header}:\n" + ("\n".join(chat) if chat else "(none)")]
+        recent = self.recent_messages(rows)
+        if recent:
+            parts.insert(0, "Recent messages (earlier, not in the chat below; times are when "
+                         "each was sent):\n" + "\n".join(
+                             f"{_stamp_label(e['when'])} {e['who']}: {_one_line(e['text'])}"
+                             for e in recent))
         parts.append(self._session_state(day))
+        parts.append(self._coming(day))
         return "\n\n".join(parts)
+
+    def _chat_rows(self, day: str) -> tuple[list[dict], str]:
+        """The chat rows the prompt shows (the open workout's, else today's last lines)."""
+        since = self._workout_since(day)
+        if since is None:
+            return self.store.chat_lines(day, CHAT_LINES), "Today's chat so far"
+        return self.store.chat_after(since), "The workout's chat since it opened"
+
+    def said_lines(self, day: str) -> list[tuple[str, str]]:
+        """(day sent "YYYY-MM-DD", text) of every message the prompt shows, both sides: the
+        chat part and the recent messages. A date named in one of them counts as given."""
+        rows = self._chat_rows(day)[0]
+        out = [(str(r["timestamp"])[:10], str(r["text"])) for r in rows]
+        out += [(e["when"][:10] or day, e["text"]) for e in self.recent_messages(rows)]
+        return out
+
+    def recent_messages(self, shown: list[dict] | None = None,
+                        n: int = RECENT_MESSAGES) -> list[dict]:
+        """The last `n` messages of the history (both sides, across days) that the chat
+        part of the prompt (`shown` chat rows) does not already hold, oldest first; each
+        {"who": "Brian" | "Bot", "when": "YYYY-MM-DD HH:MM" or "", "text"}."""
+        if self.history is None or n <= 0:
+            return []
+        try:
+            items = self.history.last(HISTORY_KEEP)
+        except OSError:
+            return []
+        held = {(str(r["timestamp"])[:16].replace("T", " "), " ".join(str(r["text"]).split()))
+                for r in shown or []}
+        out = []
+        for item in items:
+            when, text = split_stamp(str(item.get("text", "")))
+            if (when, " ".join(text.split())) in held:
+                continue
+            out.append({"who": "Brian" if item.get("who") == "owner" else "Bot",
+                        "when": when, "text": text})
+        return out[-n:]
+
+    def _coming(self, day: str) -> str:
+        """The planned sessions of the next 7 days after `day` (for skip_day, move_session)."""
+        start = date.fromisoformat(day)
+        rows = self.store.plan_sessions((start + timedelta(days=1)).isoformat(),
+                                        (start + timedelta(days=7)).isoformat())
+        if not rows:
+            return "Coming sessions (next 7 days): none planned."
+        return "Coming sessions (next 7 days):\n" + "\n".join(
+            f"- {_weekday_label(r['date'])} ({r['date']}): {r['kind']} at the {r['gym']} gym, "
+            f"{r['status']}" for r in rows)
 
     def _session_state(self, day: str) -> str:
         session = self.plan(day)
@@ -669,6 +726,14 @@ class Router:
                     "it? Send it again with a caption, e.g. \"can I use this for rows?\"")
         return meals.reply(self.store, now.date().isoformat(), meal, self._profile())
 
+    def propose_now(self) -> str:
+        """/propose (and the coach's propose_week): the week with the kept note, which is
+        then cleared."""
+        note = self.store.get(PENDING_CHANGE) or None
+        reply = self._propose(note)
+        self.store.set(PENDING_CHANGE, "")
+        return reply
+
     def _propose(self, change: str | None = None) -> str:
         """Propose (or revise) the plan for the proposed week, else for next week."""
         week = self._proposal_week() or self._next_monday()
@@ -746,6 +811,32 @@ def _from(note: str | None) -> str:
     first, other = note[:cut], note[cut + 2:]
     said = first.split(": ")[0] if ": " in first else first  # the reason, not the sets
     return f", {said}" + (f"; {other}" if other else "")
+
+
+def stamp(when: str, text: str) -> str:
+    """A history entry's text: "[YYYY-MM-DD HH:MM] text" (History keeps no time itself)."""
+    return f"[{str(when)[:16].replace('T', ' ')}] {text}"
+
+
+def split_stamp(text: str) -> tuple[str, str]:
+    """("YYYY-MM-DD HH:MM", text) from `stamp`'s form; ("", text) without one."""
+    if len(text) > 18 and text[0] == "[" and text[17] == "]":
+        return text[1:17], text[18:].lstrip()
+    return "", text
+
+
+def _stamp_label(when: str) -> str:
+    """"Wed 25 Nov 23:12" from "2026-11-25 23:12"."""
+    try:
+        d = datetime.fromisoformat(when)
+    except ValueError:
+        return when or "(time unknown)"
+    return f"{d:%a} {d.day} {d:%b %H:%M}"
+
+
+def _weekday_label(day: str) -> str:
+    d = date.fromisoformat(day)
+    return f"{d:%a} {d.day} {d:%b}"
 
 
 def _day_month(d: date) -> str:
