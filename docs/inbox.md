@@ -2,6 +2,8 @@
 
 ## Open
 
+## Answered
+
 **Can you send the bot one real meal photo and tell me if its estimate looked reasonable?** (from slot 1, 2026-11-16, plan Task 16, live check of meals)
 - What it is: the bot can now estimate calories and protein from a photo of a meal and keep a running total for the day. It has only been tested with fake data, so it needs one real photo.
 - Example: you photograph your lunch and send it in the Telegram chat. The bot replies something like "About 650 kcal, 35 g protein (chicken rice). Today: 1,420 of 2,000 kcal, 78 of 130 g protein." Then you send `/cost` to see that the month's cost rose by less than US$0.01.
@@ -9,8 +11,7 @@
 - Options: **Default:** send one photo now (the bot was restarted on the new code today), then reply "ok" if the estimate looked reasonable, or say what was off. Or send it later; the tasks that wait stay waiting.
 - Card sent 2026-11-16, card 1 (orchestrator). Bot restart at 15:31 checked in bot.log: "bot started", no error after.
 - Brian (2026-11-16): "for the gym bot, I want to set further specification of what I need. If you insist that I message the bot on Telegram just to test connectivity, that's fine, otherwise that can wait until a real gym session". Orchestrator: no test message is needed (the bot answered him on 13 Nov); this check waits for a real meal or session.
-
-## Answered
+- Brian (2026-12-08): "gym: I've done that before, not sure why you still ask" (done; closed).
 
 **Can you run one command to switch on the bot watcher?** (from slot 1, 2026-11-28, requests plan Task R3, the watcher that restarts the bot)
 - What it is: the watcher script is written and tested, but my session was not allowed to create the Windows scheduled task `gym-coach-watch`. It runs every 5 minutes and at log-on, and restarts the bot only if the bot process is gone.
