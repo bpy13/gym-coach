@@ -57,3 +57,7 @@ here; a limit or trap we live with goes in `known-issues.md`. Each item in one p
 ## Later
 - `scripts/replay_day.py` cannot judge answers to photos: photos are not kept, so a photo
   message is replayed as its stored text.
+
+## Shares from research-inbox
+
+- Share 24 (2026-12-01, the owner): "30-Day At-Home Knee Exercises for Skiing (No Gym)": Nordic curls 3x5, Copenhagen planks 20 s a side, slow stair step-downs 10 a side, drop-and-stick landings 3x6; 3 days a week for 30 days, aimed at knee stability and ACL risk before skiing. Idea: offer it as an optional pre-ski block in the plan generator.
