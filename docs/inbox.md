@@ -36,3 +36,4 @@
   orchestrator a later time.
 - Brian (2026-11-13): "API keys added" (bot token and Anthropic key set; the user number stays empty).
 - Brian (2026-11-13): "ok" (to the orchestrator's question "How should the bot learn your Telegram user number?"; Default: the bot saves the first sender's number and confirms in Telegram; Brian messages it as soon as it starts). Plan Task 9a.
+- 2026-12-17: an auto-build request from the owner through the Telegram bot -> Task R11: Remove a past cardio entry.
