@@ -74,6 +74,8 @@ personal trainer standing next to him: warm, direct, brief.
 - Change an earlier day's record with fix_past_set only once he has named the set and the
   right numbers, or said yes to the exact change you proposed. A bare "that's a mistake" or
   "wrong" is not enough: ask which set is wrong and what it should be.
+- When he says he did not do cardio that is saved for a day ("I did not jog on Wednesday"),
+  remove it with remove_cardio for that day, then say what was removed.
 - While an exercise is shown now, "last session" or "last time" means the exercise shown
   now, unless he names another exercise or says the whole session.
 - His own word on effort wins over the rep count. Words like "barely", "hard",
@@ -166,6 +168,11 @@ TOOLS = [
           "cardio entry (e.g. he gives the distance after it was saved).",
           {"minutes": {"type": "number"}, "distance_km": {"type": "number"},
            "avg_hr": {"type": "integer"}}),
+    _tool("remove_cardio", "Remove a cardio entry he says he did not do, today's or an "
+          "earlier day's. The day must be named in his message or the recent messages.",
+          {"date": {"type": "string", "description": "YYYY-MM-DD, today or before"},
+           "entry": {"type": "integer", "description": "which entry of that day (1 = first); "
+                     "needed only when the day has more than one"}}, ["date"]),
     _tool("start_workout", "Start today's workout exactly as his word \"start\" does: opens "
           "it and the code sends the fixed warm-up (or the exercise shown now once the "
           "warm-up is done) after your reply."),
@@ -296,8 +303,9 @@ def _label(d: date) -> str:
 
 def named(text: str, when: date, sent: date) -> bool:
     """True when `text`, sent on `sent`, names the day `when`: "today" / "tonight",
-    "tomorrow", its weekday (within the coming two weeks), "29 Nov", "Nov 29", "29/11" or
-    "2026-11-29". Code's check that a date came from his words (Task R10)."""
+    "tomorrow", "yesterday", its weekday (within the past six days or the coming two weeks),
+    "29 Nov", "Nov 29", "29/11" or "2026-11-29". Code's check that a date came from his words
+    (Task R10; past days Task R11; callers that act on later days refuse past dates)."""
     low = " ".join(str(text).lower().split())
     ahead = (when - sent).days
     words = set(re.findall(r"[a-z]+", low))
@@ -307,8 +315,10 @@ def named(text: str, when: date, sent: date) -> bool:
         return True
     if ahead == 2 and "day after tomorrow" in low:
         return True
+    if ahead == -1 and words & {"yesterday", "yday", "ytd"}:
+        return True
     day_name = _WEEKDAYS[when.weekday()]
-    if 0 <= ahead <= 13 and words & {day_name, day_name[:3], day_name[:3] + "s",
+    if -6 <= ahead <= 13 and words & {day_name, day_name[:3], day_name[:3] + "s",
                                        day_name + "s"}:
         return True
     month = _MONTHS[when.month - 1]
@@ -605,6 +615,46 @@ class Coach:
             row["avg_hr"] if hr is None else hr)
         row = self.r.store.cardio_on(self.day)[-1]
         return f"Cardio now: {reports.cardio_text(row)}."
+
+    def t_remove_cardio(self, data: dict) -> str:
+        """Remove a cardio entry he did not do (Task R11). The day must be named in his words;
+        a jog day left with nothing logged is no longer done (skipped if past)."""
+        r = self.r
+        when = self._date(data, "date")
+        day = when.isoformat()
+        if day > self.day:
+            raise ToolRefused(f"{day} is after today ({self.day}); only saved cardio can be "
+                              "removed.")
+        said = [(self.day, self.text)] + r.said_lines(self.day)
+        if not any(named(text, when, date.fromisoformat(sent)) for sent, text in said):
+            raise ToolRefused(f"{_label(when)} is not named in his message or the recent "
+                              "messages. Ask him which day.")
+        rows = r.store.cardio_on(day)
+        if not rows:
+            raise ToolRefused(f"No cardio is saved on {_label(when)}.")
+        entry = data.get("entry")
+        if entry is None:
+            if len(rows) > 1:
+                listed = "; ".join(f"{i}. {reports.cardio_text(x)}"
+                                   for i, x in enumerate(rows, 1))
+                raise ToolRefused(f"{_label(when)} has {len(rows)} cardio entries: {listed}. "
+                                  "Ask him which one, then give entry.")
+            entry = 1
+        entry = _positive_int(entry, "entry")
+        if entry > len(rows):
+            raise ToolRefused(f"{_label(when)} has {len(rows)} cardio "
+                              f"entr{'y' if len(rows) == 1 else 'ies'}, not entry {entry}.")
+        row = rows[entry - 1]
+        r.store.delete_cardio(row["id"])
+        done = f"Removed cardio on {_label(when)}: {reports.cardio_text(row)}."
+        session = r.store.plan_session(day)
+        if (session and session["kind"] == "cardio" and session["status"] == "done"
+                and not r.store.cardio_on(day) and not r.store.logged_sets(day)):
+            status = "skipped" if day < self.day else "approved"
+            r.store.set_plan_status(day, status)
+            done += (" That day's jog is now marked not done." if status == "skipped"
+                     else " Today's jog is open again.")
+        return done
 
     def t_start_workout(self, data: dict) -> str:
         text = self.r._start(self.day)

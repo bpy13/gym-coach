@@ -106,3 +106,10 @@
   date, so the model has to ask. In the Bash tool, a heredoc turned `\\b` into a backspace
   character in a patched source file; patch Python sources with the Edit tool, or check with
   `grep -c $'\b'`.
+- Task R11 (2026-12-17): `remove_cardio` deletes one cardio entry of today or an earlier day;
+  code checks the day is named in his message or the recent messages (`coach.named` now also
+  knows "yesterday" and a weekday up to six days back; callers that act on later days refuse
+  past dates first, so "Wednesday" said on a Thursday still means next Wednesday for
+  `skip_day`). A jog day left with no cardio and no sets goes from done to skipped (today:
+  back to approved). The owner's words from a bot request stay off the repo: tests use a
+  made-up message of the same shape.

@@ -155,6 +155,9 @@ class Store:
         self._run("UPDATE cardio SET minutes=?, distance_km=?, avg_hr=? WHERE id=?",
                   (minutes, distance_km, avg_hr, row_id))
 
+    def delete_cardio(self, row_id) -> None:
+        self._run("DELETE FROM cardio WHERE id=?", (row_id,))
+
     def cardio_on(self, date) -> list[dict]:
         return self._rows("SELECT * FROM cardio WHERE date=? ORDER BY id", (date,))
 

@@ -58,6 +58,7 @@ valid choices). Examples are from the README, the coach prompt and decisions.md.
 | Plan a week now | "plan next week now" | after his yes: the proposed or next week (`propose_week`, as /propose; about US$0.07, so the first call only asks) | "That costs about US$0.07. Shall I plan it now?", then the week |
 | Swap, drop or reweight today's exercise | "swap the leg press for lunges" | today's `plan_sessions` row (`swap_exercise`, `drop_exercise`, `set_weight`) | says the change |
 | Log cardio | "jogged 45 min, 6 km"; a Strava summary picture | `cardio` (`log_cardio`); day marked done | distance, time and pace |
+| Remove cardio he did not do | "I did not jog on Wednesday" | deletes that day's `cardio` row (`remove_cardio`; today or a past day named in his message or the recent messages; asks which entry when the day has two); a jog day left empty is no longer done (skipped if past) | "Removed cardio on Wed 16 Dec: jogging 30 min" |
 | Log a meal | a photo with no caption; "chicken rice for lunch" | `meals` estimate only, never the image (`log_meal`, `meals.py`) | kcal and protein against the day's targets |
 | Body weight | "81.6 kg" (reply to the Monday prompt) | `body` (`log_body`; asks first if over 5 kg from the last) | "Saved: 81.6 kg. Daily targets now 2,300 kcal and 160 g protein." |
 | Question about a machine or form | photo with caption "can I use this for rows?" | nothing | one or two cues |
@@ -202,7 +203,7 @@ Surveyed 2026-11-28 (commit f496d13); fixed in Task R2 the same day unless marke
   get a reply with a next step (see "Other replies"); "Sorry, I have no answer to that." is
   gone; the model-unreachable reply says nothing is saved and what to do.
 - Rule 3, corrections to the last saved item: met (`fix_set`, `remove_set`, `fix_cardio`,
-  `correct_meal`, `fix_past_set`). Only meals and cardio target "the last" entry by code;
+  `correct_meal`, `fix_past_set`; `remove_cardio` for any named day, Task R11). Only meals and cardio target "the last" entry by code;
   sets rely on the model picking the set (open, by design: the model sees the numbered sets).
 - Rule 6, local record of message, reply and branch: met in `data/gym.db` (`chat` + `trace`;
   a non-text message's trace says "not text: <kind>"). Messages from other senders now leave a
