@@ -8,7 +8,14 @@ from datetime import date, datetime, timedelta
 
 from gym_coach import meals, planner, reports, targets, weights
 from gym_coach.albums import shrink
-from gym_coach.coach import FLOW_KEY, Coach, ToolRefused
+from gym_coach.coach import (
+    FLOW_KEY,
+    WARMUP_KEY,
+    WELLBEING_KEY,
+    Coach,
+    ToolRefused,
+    warm_up_done,
+)
 from gym_coach.context import DEFAULT_EQUIPMENT, DEFAULT_PROFILE, equipment_for
 from gym_coach.llm import HK, CeilingReached, LLMError
 from gym_coach.messages import (
@@ -30,10 +37,17 @@ NO_REPLY = ('I did not catch that. Is it a set to log (e.g. "chest press 35 kg 1
 FINISH_BUTTON = "finish session"  # the button shown after the last exercise (Task 14j)
 FINISH_KEYBOARD = {"keyboard": [[{"text": "Finish session"}]], "resize_keyboard": True}
 REMOVE_KEYBOARD = {"remove_keyboard": True}
-WARMUP_KEY = "warmup:"  # + day: "1" while the warm-up is sent and not yet done (Task 14j)
 PASSED_KEY = "passed:"  # + day: exercises he moved on from with "next", "|"-joined
 PHOTO_EDGE = 1024  # px; his photos are shrunk to this before an image call (Task 14h)
 TYPO_HIGH, TYPO_LOW = 1.5, 0.5  # a weight outside these times the plan or last set: "far"
+CARDIO_DAYS = 7  # days of saved cardio each model call sees (Task R12)
+# one-word answers to the coach's "Skip the warm-up, this exercise, or the whole session?"
+# question, read by code (Task R12: "Today" got the whole plan again)
+SKIP_TODAY = {"today", "whole session", "the whole session", "whole session today",
+              "the whole session today", "session", "the session", "whole day", "the whole day",
+              "day", "the day", "all", "everything", "whole thing", "the whole thing"}
+SKIP_EXERCISE = {"this exercise", "the exercise", "exercise", "this one", "that exercise"}
+SKIP_WARMUP = {"warm-up", "warmup", "warm up", "the warm-up", "the warmup", "the warm up"}
 
 HELP = ("Hi! I'm your gym coach. I send the day's session; reply with what you did "
         "(e.g. \"chest press 35 kg 10 10 8\"). Commands: /today, /progress, /cost. "
@@ -160,7 +174,57 @@ class Router:
             return self._start(day)
         if word == FINISH_BUTTON:
             return self._end(day)
+        quick = self._warm_up_answer(day, text) or self._skip_answer(day, word)
+        if quick is not None:
+            return quick
         return self._coach(day, text)
+
+    def _strength_today(self, day: str) -> dict | None:
+        session = self.plan(day)
+        return session if session and session["kind"] == "strength" and \
+            session["exercises"] else None
+
+    def _warm_up_answer(self, day: str, text: str) -> str | None:
+        """"warmup done" while the warm-up is pending: the first exercise's card, never the
+        warm-up again (Task R12). None when it does not apply."""
+        if (self.store.get(WARMUP_KEY + day) != "1" or not warm_up_done(text)
+                or self._strength_today(day) is None):
+            return None
+        self.understood = "warm-up done: first exercise"
+        session = self._strength_today(day)
+        self._open(day)
+        self._show(day, session, None)
+        return "Nice, warm-up done."
+
+    def _skip_answer(self, day: str, word: str) -> str | None:
+        """A one-word answer to the bot's skip question ("Today", "This exercise",
+        "Warm-up"), acted on by code (Task R12). None when it does not apply."""
+        word = " ".join(word.split())
+        last = next((r for r in reversed(self.store.chat_lines(day, 4))
+                     if r["direction"] == "out"), None)
+        if last is None or "skip" not in last["text"].lower() or "?" not in last["text"]:
+            return None
+        session = self._strength_today(day)
+        if word in SKIP_TODAY and self.plan(day):
+            self.understood = "skip answer: today"
+            self.store.set_plan_status(day, "skipped")
+            self._warm_up_over(day)
+            reports.close_workout(self.store, day)
+            return "OK, today's session is skipped. Rest up."
+        if word in SKIP_WARMUP and session and self.store.get(WARMUP_KEY + day) == "1":
+            self.understood = "skip answer: warm-up"
+            self._open(day)
+            self._show(day, session, None)
+            return "OK, no warm-up today."
+        shown = self._shown(day)
+        if word in SKIP_EXERCISE and session and shown is not None:
+            self.understood = "skip answer: this exercise"
+            self._open(day)
+            self._warm_up_over(day)  # a pending warm-up ends; the exercise shown is passed
+            name = session["exercises"][shown[1]]["name"]
+            self._show(day, session, None)
+            return f"OK, skipping {name}."
+        return None
 
     def _coach(self, day: str, text: str, jpeg: bytes | None = None,
                caption: bool = False) -> str:
@@ -188,7 +252,8 @@ class Router:
         if not reply:  # the model wrote nothing: what was saved, else one question
             reply = "\n".join(dict.fromkeys(coach.done)) or NO_REPLY
         tail, self.tail = self.tail, []
-        return "\n\n".join([reply, *(t for _, t in tail)])
+        texts = [t for _, t in tail]
+        return "\n\n".join(t for t in [_without_repeats(reply, texts), *texts] if t)
 
     # what the tools do (coach.py checks the hard rules first)
     def _log(self, day: str, sets: list[dict]) -> str:
@@ -480,7 +545,11 @@ class Router:
         for r in rows:
             who = "Brian" if r["direction"] == "in" else (
                 "Bot" if r["delivered"] else "Bot (NOT delivered)")
-            chat.append(f"{r['timestamp'][11:16]} {who}: {_one_line(r['text'])}")
+            text = _one_line(r["text"])
+            if r.get("kind") == "pictures":  # an exercise card with photos (Task R12)
+                text = (f"[Bot sent the card with pictures for "
+                        f"{str(r['text']).split(':')[0].strip()}] {text}")
+            chat.append(f"{r['timestamp'][11:16]} {who}: {text}")
         parts = [f"{header}:\n" + ("\n".join(chat) if chat else "(none)")]
         recent = self.recent_messages(rows)
         if recent:
@@ -489,8 +558,33 @@ class Router:
                              f"{_stamp_label(e['when'])} {e['who']}: {_one_line(e['text'])}"
                              for e in recent))
         parts.append(self._session_state(day))
+        parts.append(self.cardio_record(day))
         parts.append(self._coming(day))
+        note = self.wellbeing_note()
+        if note:
+            parts.append(f"Wellbeing note (he told you on {_weekday_label(note[0])}): "
+                         f"{note[1]}. Check in on it once, briefly, in your first reply on his "
+                         "next training day; when he says he is fine, clear it.")
         return "\n\n".join(parts)
+
+    def cardio_record(self, day: str) -> str:
+        """The cardio saved in the last 7 days up to `day`: the record, unlike the bot's
+        "Jog today" plan lines in the chat (Task R12)."""
+        start = date.fromisoformat(day) - timedelta(days=CARDIO_DAYS - 1)
+        lines = []
+        for i in range(CARDIO_DAYS):
+            d = (start + timedelta(days=i)).isoformat()
+            lines += [f"- {_weekday_label(d)}: {reports.cardio_text(r)}"
+                      for r in self.store.cardio_on(d)]
+        head = (f"Cardio saved, last {CARDIO_DAYS} days (the record; a \"Jog today\" line in "
+                "the chat is the plan, not a record)")
+        return f"{head}:\n" + "\n".join(lines) if lines else f"{head}: none."
+
+    def wellbeing_note(self) -> tuple[str, str] | None:
+        """(day saved, his reason) of the kept wellbeing note, or None (Task R12)."""
+        value = self.store.get(WELLBEING_KEY) or ""
+        day, _, note = value.partition("|")
+        return (day, note) if note else None
 
     def _chat_rows(self, day: str) -> tuple[list[dict], str]:
         """The chat rows the prompt shows (the open workout's, else today's last lines)."""
@@ -690,10 +784,11 @@ class Router:
         # workout stays open until he taps it, says "end", or the 21:00 close
         reports.mark_done(self.store, day)
         missing = reports.missing(self.store, day, session)
-        tail = f"\nMissing: {', '.join(missing)}" if missing else ""
+        # no "Session done." line: the coach's own reply says it (Task R12)
+        tail = f"Missing: {', '.join(missing)}\n\n" if missing else ""
         self.keyboard = FINISH_KEYBOARD
         label = "the stretch list and the Finish session button (every exercise is done)"
-        self.tail.append((label, f"Session done.{tail}\n\n" + stretch_message(session)))
+        self.tail.append((label, tail + stretch_message(session)))
         return lead
 
     def pop_exercise(self) -> tuple[dict, int] | None:
@@ -841,6 +936,27 @@ def _weekday_label(day: str) -> str:
 
 def _day_month(d: date) -> str:
     return f"{d.day} {d:%b}"  # "23 Nov"
+
+
+def _norm(line: str) -> str:
+    return " ".join("".join(c for c in line.lower() if c.isalnum() or c.isspace()).split())
+
+
+def _without_repeats(reply: str, tail: list[str]) -> str:
+    """The model's reply without the lines the code's texts after it already say, and
+    without a line said twice (Task R12: "say start" twice in one bubble). Never empty when
+    the reply had text unless every line is already in the texts after it."""
+    said = {_norm(ln) for t in tail for ln in t.splitlines() if _norm(ln)}
+    seen: set[str] = set()
+    kept = []
+    for line in reply.splitlines():
+        n = _norm(line)
+        if n and (n in said or n in seen):
+            continue
+        seen.add(n)
+        kept.append(line)
+    out = "\n".join(kept).strip()
+    return out if out or tail else reply
 
 
 def _one_line(text: str, limit: int = 300) -> str:

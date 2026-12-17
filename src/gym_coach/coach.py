@@ -16,6 +16,10 @@ from gym_coach.context import DEFAULT_PROFILE, gym_for, profile_text
 from gym_coach.llm import HK
 
 FLOW_KEY = "flow:"  # + day: index of the exercise shown now (kv); absent = not started
+WARMUP_KEY = "warmup:"  # + day: "1" while the warm-up is sent and not yet done (Task 14j)
+# "YYYY-MM-DD|his reason": a reason he gave for skipping, checked on next session (Task R12);
+# kept in the local db only
+WELLBEING_KEY = "note:wellbeing"
 PROPOSE_ASKED = "ask:propose_week"  # when propose_week last returned its question (Task R10)
 PROPOSE_WINDOW = timedelta(minutes=30)  # his yes must come this soon after the question
 
@@ -52,7 +56,9 @@ personal trainer standing next to him: warm, direct, brief.
   exercise, or the whole session today?"), and act once he answers.
 - Dates and numbers come only from his message or the recent messages, never from a guess.
   To skip a later day use skip_day; to move a session use move_session (the new date must
-  be in his message); a refused call says why.
+  be in his message or the recent messages); a refused call says why. When the new day has
+  its own session and he says to skip it ("skip and move"), call move_session with replace
+  true: that skips the new day's session and moves this one there in one step.
 - A new week's plan (propose_week) costs money: the first call only returns the question to
   ask him; call it again only after he says yes.
 - The warm-up is the fixed routine in the session state; never make up another warm-up.
@@ -74,8 +80,15 @@ personal trainer standing next to him: warm, direct, brief.
 - Change an earlier day's record with fix_past_set only once he has named the set and the
   right numbers, or said yes to the exact change you proposed. A bare "that's a mistake" or
   "wrong" is not enough: ask which set is wrong and what it should be.
-- When he says he did not do cardio that is saved for a day ("I did not jog on Wednesday"),
-  remove it with remove_cardio for that day, then say what was removed.
+- The record is only what is saved: "Cardio saved" in the context, and the sets. A bot line
+  like "Jog today at a heart rate of about 130" is the PLAN, not a record. When he says he did
+  not do cardio that is saved for a day ("I did not jog on Wednesday"), remove it with
+  remove_cardio, then say what was removed. When nothing is saved for that day, tell him
+  nothing was logged and mark the day's planned session missed with mark_missed.
+- When he gives a health or personal reason for skipping (feeling ill, an injury, a hard
+  week), keep it with wellbeing_note. With a "Wellbeing note" in the context: in your first
+  reply on his next training day, ask briefly how it is now, once; when he says he is fine,
+  clear it with wellbeing_note action clear.
 - While an exercise is shown now, "last session" or "last time" means the exercise shown
   now, unless he names another exercise or says the whole session.
 - His own word on effort wins over the rep count. Words like "barely", "hard",
@@ -87,15 +100,21 @@ personal trainer standing next to him: warm, direct, brief.
   asks for advice, today so far" reads today's sets (go up, hold or drop); when it says to
   ask how it felt, ask that first in a few words. Never offer these unasked.
 - Say plainly when a photo is unclear.
-- Speak as his coach. Never mention tools, the code, "the system", queues or set numbering
-  mix-ups; if something went wrong, just say what is logged now.
+- Speak as his coach. Never mention tools, the code, "the system", queues, builds, features
+  or set numbering mix-ups; if something went wrong, just say what is logged now.
 - When he names a set ("3rd set ...") that is already saved with those numbers, it is the same
   set: don't log it again, just confirm it.
 - Vary your wording like a person does: don't open every reply with "Logged". He ramps the
   weight up across sets; that is normal, so never question a number unless a tool result says
   it is far off, and then ask once, briefly.
-- The code sends the exercise cards, the stretch list, the Finish session button and the
-  summary itself; tool results say what was queued. Never repeat those, just refer to them.
+- The code sends the exercise cards, the warm-up, the stretch list, the Finish session button,
+  /today's plan and the summary itself, right after your reply; tool results say what was
+  queued. Never repeat, announce or preview them ("coming up", "here is", "say start"): keep
+  your reply to a short line of your own.
+- When the warm-up is "sent, not done yet" and he says it is done, call show_exercise with
+  "next" (never start_workout: that sends the warm-up again).
+- A bot line "Bot sent the card with pictures for X" is an exercise card with photos of that
+  machine: "see photo", "the picture" or "where is it" right after it means that card.
 - You give general fitness guidance, not medical advice. English only, weights in kg."""
 
 # A request no tool covers becomes a build, not a "can't" (telegram-bot skill, rule 21). The
@@ -103,7 +122,8 @@ personal trainer standing next to him: warm, direct, brief.
 BUILD_RULES = (auto_build.UNDERSTAND_ADDENDUM + """
 Here you answer those two kinds with a tool: {"kind": "build", ...} is build_feature with build
 and reading; {"kind": "refuse", ...} is refuse_request with reason. Use them only when none of
-the other tools can do what he asks; never reply that you can't do something without one of
+the other tools can do what he asks, after checking the record in the context (a day he says
+he did not train, with nothing saved, is mark_missed, not this); never reply that you can't do something without one of
 them. Its result is sent as your reply.""")
 
 READ_ONLY = {"past_sets", "show_today", "month_cost"}  # tools that change nothing
@@ -185,8 +205,20 @@ TOOLS = [
     _tool("move_session", "Move a planned session (today's or a later one) to another date. "
           "The new date must be named in his message.",
           {"from_date": {"type": "string", "description": "YYYY-MM-DD of the session to move"},
-           "to_date": {"type": "string", "description": "YYYY-MM-DD, today or later, a day "
-                       "with no session"}}, ["from_date", "to_date"]),
+           "to_date": {"type": "string", "description": "YYYY-MM-DD, today or later"},
+           "replace": {"type": "boolean", "description": "true when he said to skip the new "
+                       "day's own session (\"skip and move\"): it is replaced"}},
+          ["from_date", "to_date"]),
+    _tool("mark_missed", "Mark the planned session of today or an earlier day as missed when "
+          "he says he did not do it and nothing is saved for it (the bot's plan message is not "
+          "a record). The day must be named in his message or the recent messages.",
+          {"date": {"type": "string", "description": "YYYY-MM-DD, today or before"}},
+          ["date"]),
+    _tool("wellbeing_note", "Keep (or clear) a reason he gave for skipping that the coach "
+          "checks in on next session (feeling ill, an injury, a hard week).",
+          {"action": {"type": "string", "enum": ["save", "clear"]},
+           "note": {"type": "string", "description": "his reason in a few words (save)"}},
+          ["action"]),
     _tool("show_today", "Send today's plan exactly as /today does (when he asks what is on "
           "today)."),
     _tool("month_cost", "Send this month's AI cost exactly as /cost does."),
@@ -226,8 +258,8 @@ TOOLS = [
     _tool("build_feature", "He asks for something no other tool can do yet (a new kind of "
           "record, a change to several past days, a new report): ask for it to be built. "
           "Nothing is saved now.",
-          {"build": {"type": "string", "description": "one short line naming the feature, no "
-                     "health or personal details"},
+          {"build": {"type": "string", "description": "what it should do, in a few plain words "
+                     "(e.g. \"remove a past cardio entry\"), no health or personal details"},
            "reading": {"type": "string", "description": "what he wants, in one line"}},
           ["build", "reading"]),
     _tool("refuse_request", "He asks for something that must not be built (messaging other "
@@ -328,6 +360,39 @@ def named(text: str, when: date, sent: date) -> bool:
     return any(re.search(pat, low) for pat in patterns)
 
 
+_DONE_WORDS = {"done", "finished", "finish", "complete", "completed", "did", "over"}
+_NOT_WORDS = {"not", "no", "t", "never", "yet", "skip", "skipped"}  # "haven't", "not yet"
+
+
+def warm_up_done(text: str) -> bool:
+    """True for a short message, not a question, saying the warm-up is done ("warmup done",
+    "finished the warm up", "done warming up"); Task R12."""
+    words = re.findall(r"[a-z]+", str(text).lower())
+    return ("?" not in str(text) and len(words) <= 6 and any(w.startswith("warm") for w in words)
+            and bool(set(words) & _DONE_WORDS) and not set(words) & _NOT_WORDS)
+
+
+_INTERNAL = re.compile(r"\b(build(s|ing)?|features?|the system|tools?)\b", re.IGNORECASE)
+
+
+def coach_voice(notice: str, answer: dict) -> str:
+    """The shared auto-build notice ("I'll build: ...", "I won't build that because ...") in
+    the coach's own words, with no build or feature talk (Task R12)."""
+    if answer.get("kind") == "refuse":
+        reason = _INTERNAL.sub("", str(answer.get("reason") or "")).strip(" .")
+        reason = " ".join(reason.split())
+        return ("That's not something I can do for you here"
+                + (f": {reason[0].lower()}{reason[1:]}" if reason else "")
+                + ". Nothing has changed.")
+    wanted = " ".join(_INTERNAL.sub("", str(answer.get("build") or "")).split()).strip(" .")
+    wanted = (wanted[0].lower() + wanted[1:]) if wanted else "this"
+    if "orchestrator approves" in notice:  # the day's cap is reached: held for approval
+        return (f"I can't do that yet ({wanted}). I've passed it on, and it waits for an OK "
+                "before anyone works on it. Nothing is saved for now.")
+    return (f"I can't do that yet ({wanted}), so I've asked for it to be added. I'll message "
+            "you when it's ready. Nothing is saved for now.")
+
+
 def _optional(data: dict, field: str) -> float | None:
     return None if data.get(field) is None else _positive(data[field], field)
 
@@ -354,6 +419,11 @@ class Coach:
         self.text = ""  # the message, for a build request
         self.final: str | None = None  # a build or refusal notice: sent as the one reply
         self._asked_here = False  # propose_week asked him in this message (never runs here)
+        # later days skip_day skipped in this message, with their status before: a
+        # move_session to that day that is refused puts it back (Task R12: "skip and move"
+        # skipped the new day's jog, then the move was refused and today's gym never moved)
+        self._skipped_here: dict[str, str] = {}
+        self._build_checked = False  # build_feature showed the record once in this message
 
     def reply(self, text: str) -> str:
         r = self.r
@@ -399,9 +469,11 @@ class Coach:
         if r.exercise_to_send is not None and r.exercise_to_send is not card:
             session, index = r.exercise_to_send
             notes.append(f"Queued: the code sends the card for {session['exercises'][index]['name']}"
-                         " (sets, reps, last time, pictures) after your reply; do not repeat it.")
+                         " (sets, reps, last time, pictures) after your reply; do not repeat "
+                         "or announce it.")
         for label, _ in r.tail[queued:]:
-            notes.append(f"Queued: the code sends {label} after your reply; do not repeat it.")
+            notes.append(f"Queued: the code sends {label} after your reply; do not repeat or "
+                         "announce it.")
         return "\n".join([result, *notes])
 
     # helpers
@@ -631,7 +703,9 @@ class Coach:
                               "messages. Ask him which day.")
         rows = r.store.cardio_on(day)
         if not rows:
-            raise ToolRefused(f"No cardio is saved on {_label(when)}.")
+            raise ToolRefused(f"No cardio is saved on {_label(when)}: nothing was logged that "
+                              "day. Tell him so; if he means he missed that day's planned "
+                              "session, call mark_missed.")
         entry = data.get("entry")
         if entry is None:
             if len(rows) > 1:
@@ -656,10 +730,66 @@ class Coach:
                      else " Today's jog is open again.")
         return done
 
+    def t_mark_missed(self, data: dict) -> str:
+        """A planned session he did not do, with nothing saved: marked missed (Task R12; the
+        07:00 "Jog today" plan line had been taken for a saved run)."""
+        r = self.r
+        when = self._date(data, "date")
+        day = when.isoformat()
+        if day > self.day:
+            raise ToolRefused(f"{day} is after today ({self.day}); for a later day use "
+                              "skip_day.")
+        said = [(self.day, self.text)] + r.said_lines(self.day)
+        if not any(named(text, when, date.fromisoformat(sent)) for sent, text in said):
+            raise ToolRefused(f"{_label(when)} is not named in his message or the recent "
+                              "messages. Ask him which day.")
+        cardio, sets = r.store.cardio_on(day), r.store.logged_sets(day)
+        if cardio or sets:
+            saved = "; ".join([reports.cardio_text(x) for x in cardio]
+                              + ([f"{len(sets)} sets"] if sets else []))
+            raise ToolRefused(f"{_label(when)} has training saved ({saved}); it is not "
+                              "missed. To remove saved cardio use remove_cardio.")
+        session = r.store.plan_session(day)
+        if session is None:
+            return f"Nothing was planned or logged on {_label(when)}; nothing changed."
+        if session["status"] == "skipped":
+            return (f"Nothing was logged on {_label(when)}, and its planned {session['kind']} "
+                    "is already marked missed; nothing changed.")
+        r.store.set_plan_status(day, "skipped")
+        if day == self.day:
+            reports.close_workout(r.store, day)
+        what = "jog" if session["kind"] == "cardio" else "gym session"
+        return f"Nothing was logged on {_label(when)}; its planned {what} is now marked missed."
+
+    def t_wellbeing_note(self, data: dict) -> str:
+        """His reason for skipping, kept so the next session checks in on it (Task R12). In
+        the local db only (kv), never in logs or the repo."""
+        r = self.r
+        action = str(data.get("action") or "").strip().lower()
+        if action == "clear":
+            had = r.wellbeing_note()
+            r.store.set(WELLBEING_KEY, "")
+            return "Cleared the wellbeing note." if had else "No wellbeing note was kept."
+        if action != "save":
+            raise ToolRefused("action must be save or clear.")
+        note = " ".join(str(data.get("note") or "").split())
+        if not note:
+            raise ToolRefused("Give note, his reason in a few words.")
+        r.store.set(WELLBEING_KEY, f"{self.day}|{note[:200]}")
+        return f"Kept the wellbeing note: {note[:200]}. The coach checks in on it next session."
+
     def t_start_workout(self, data: dict) -> str:
-        text = self.r._start(self.day)
-        self.r.tail.append(("the start of the workout with the warm-up", text))
-        return text.splitlines()[0]
+        r = self.r
+        sent = r.store.get(WARMUP_KEY + self.day) == "1"
+        text = r._start(self.day)
+        if sent and warm_up_done(self.text):
+            # he says the warm-up is done: the first exercise, never the warm-up again (R12)
+            return self.t_show_exercise({"exercise": "next"})
+        body = text.removeprefix("Workout started.").strip()  # no repeated "started" line
+        if body.startswith("Warm-up first"):
+            r.tail.append(("the warm-up", body))
+            return "Workout open; the warm-up goes out after your reply."
+        return "Workout open. " + body
 
     def t_finish_workout(self, data: dict) -> str:
         self.r.tail.append(("the summary of today's workout", self.r._end(self.day)))
@@ -711,10 +841,22 @@ class Coach:
             raise ToolRefused(f"{_label(when)} is not named in his message or the recent "
                               "messages, and it is not his next planned session "
                               f"({next_one or 'none'}). Ask him which day.")
+        self._skipped_here.setdefault(when.isoformat(), session["status"])
         self.r.store.set_plan_status(when.isoformat(), "skipped")
         return f"Skipped the {session['kind']} session on {_label(when)} ({when})."
 
     def t_move_session(self, data: dict) -> str:
+        try:
+            return self._move(data)
+        except ToolRefused:
+            # a day skip_day skipped in this message only to make room is put back: its
+            # session is skipped only when the move succeeds (Task R12)
+            dst = str(data.get("to_date") or "").strip()
+            if dst in self._skipped_here:
+                self.r.store.set_plan_status(dst, self._skipped_here.pop(dst))
+            raise
+
+    def _move(self, data: dict) -> str:
         r = self.r
         src, dst = self._date(data, "from_date"), self._date(data, "to_date")
         today = date.fromisoformat(self.day)
@@ -722,19 +864,27 @@ class Coach:
             raise ToolRefused("Both dates must be today or later.")
         if src == dst:
             raise ToolRefused("from_date and to_date are the same day.")
-        if not named(self.text, dst, today):
-            raise ToolRefused(f"{_label(dst)} ({dst}) is not named in his message; ask him "
-                              "which day to move it to.")
+        said = [(self.day, self.text)] + r.said_lines(self.day)
+        if not any(named(text, dst, date.fromisoformat(sent)) for sent, text in said):
+            raise ToolRefused(f"{_label(dst)} ({dst}) is not named in his message or the "
+                              "recent messages; ask him which day to move it to.")
         session = r.store.plan_session(src.isoformat())
         if not session or session["status"] in ("done", "skipped"):
             raise ToolRefused(f"No open session on {_label(src)}. " + self._planned())
         if r.store.logged_sets(src.isoformat()) or r.store.cardio_on(src.isoformat()):
             raise ToolRefused(f"He already logged training on {_label(src)}; it stays there.")
         there = r.store.plan_session(dst.isoformat())
-        if there is not None:
+        if r.store.logged_sets(dst.isoformat()) or r.store.cardio_on(dst.isoformat()):
+            raise ToolRefused(f"He already logged training on {_label(dst)}; pick another day.")
+        replaced = ""
+        if there is not None and there["status"] == "skipped":
+            replaced = f" (its {there['kind']} stays skipped)"  # a skipped day is free
+        elif there is not None and data.get("replace") is True and there["status"] != "done":
+            replaced = f" (its own {there['kind']} is skipped, as he said)"
+        elif there is not None:
             raise ToolRefused(f"{_label(dst)} already has a {there['kind']} session "
-                              f"({there['status']}). Ask him whether to skip or move that one "
-                              "first.")
+                              f"({there['status']}). Ask him whether to skip it; once he says "
+                              "so, call move_session again with replace true.")
         gym = gym_for(dst)
         if gym != session["gym"] and session["exercises"]:
             have = r._equipment(gym)
@@ -749,8 +899,9 @@ class Coach:
                                  session["exercises"])
         if src == today:
             reports.close_workout(r.store, self.day)
+        self._skipped_here.pop(dst.isoformat(), None)
         return (f"Moved the {session['kind']} session from {_label(src)} to {_label(dst)} "
-                f"({gym} gym).")
+                f"({gym} gym){replaced}.")
 
     def t_show_today(self, data: dict) -> str:
         text = self.r._today_text()
@@ -858,6 +1009,16 @@ class Coach:
     def t_build_feature(self, data: dict) -> str:
         if not str(data.get("build") or "").strip():
             raise ToolRefused("Give build, one short line naming the feature.")
+        if not self._build_checked:
+            # the record first, once per message (Task R12: a missed jog with nothing saved
+            # became a build request)
+            self._build_checked = True
+            return ("Not run yet. Check the record first. " + self.r.cardio_record(self.day)
+                    + " " + self._planned() + " If a tool already does what he asks (e.g. "
+                    "mark_missed for a planned day he did not train with nothing saved, "
+                    "remove_cardio for saved cardio he did not do, fix_past_set for an "
+                    "earlier day's sets), use it instead. Call build_feature again only if "
+                    "none can.")
         return self._unhandled({"kind": "build", "build": data.get("build"),
                                 "reading": data.get("reading") or ""})
 
@@ -875,8 +1036,8 @@ class Coach:
         if notice is None:
             return ("Not a build request from this chat; nothing saved. Ask him your one "
                     "clarifying question instead.")
-        self.final = notice
-        return f"Sent to him as your reply: {notice}"
+        self.final = coach_voice(notice, answer)
+        return f"Sent to him as your reply: {self.final}"
 
     def t_fix_past_set(self, data: dict) -> str:
         """Correct a set of an earlier day (Task 14n); states the old and new values."""

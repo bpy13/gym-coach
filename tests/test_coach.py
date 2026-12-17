@@ -247,7 +247,7 @@ def test_log_sets_completing_the_last_exercise_appends_the_stretches(store, equi
                                            "Great work, all done."])
     App(tg, router, store).handle(Incoming(1, 5, text="chest press 30 10 10"))
     text = tg.sent[-1][1]
-    assert text.startswith("Great work, all done.\n\nSession done.")
+    assert text.startswith("Great work, all done.\n\nStretch now")
     assert "Stretch now" in text and tg.markups[-1]["keyboard"][0][0]["text"] == "Finish session"
     [res] = results(fake.calls[1])
     assert "stretch" in res["content"].lower() and "do not repeat" in res["content"]

@@ -113,3 +113,13 @@
   `skip_day`). A jog day left with no cardio and no sets goes from done to skipped (today:
   back to approved). The owner's words from a bot request stay off the repo: tests use a
   made-up message of the same shape.
+- Task R12 (2026-12-17): code, not the model, now reads "warmup done" while the warm-up is
+  pending (`coach.warm_up_done`: short, not a question, no "not"/"yet") and a one-word answer
+  to a bot line holding "skip" and "?" ("Today", "This exercise", "Warm-up";
+  `router.SKIP_TODAY` and the like). A day holds one plan row, so a session moved onto a
+  skipped day replaces that row. The first `build_feature` call in a message returns the
+  record and runs nothing; only a second call makes the request. The wellbeing note is the kv
+  key `note:wellbeing` ("YYYY-MM-DD|reason"), local db only. `git stash push -- src` and a
+  pytest run on the old code took over 5 minutes here (the build test loops on default "ok"
+  replies); run it in the background. `python` is not on PATH in the Bash tool: call the
+  gym-coach env's own `python.exe` (and `Scripts\ruff.exe`) by its full path.

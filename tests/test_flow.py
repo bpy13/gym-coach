@@ -77,7 +77,7 @@ def test_whole_session_one_exercise_per_completing_reply(store):
     n = len(tg.sent)
     say(app2, "curl 12 12", 4)  # last: stretching and the Finish button, no further exercise
     assert len(tg.sent) == n + 1
-    assert "Session done" in tg.sent[-1][1] and "Stretch" in tg.sent[-1][1]
+    assert "Session done" not in tg.sent[-1][1] and "Stretch" in tg.sent[-1][1]
     say(app2, "Finish session", 5)  # the summary
     assert "Press: 20 kg x 10, 10" in tg.sent[-1][1]
     say(app2, "next", 6)  # nothing open: the model answers (scripted "ok")

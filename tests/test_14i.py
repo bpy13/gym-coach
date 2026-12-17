@@ -109,7 +109,7 @@ def test_closes_when_no_exercise_has_sets_left(store):
     store.set(f"flow:{DAY}", "3")
     router = build(store, [report("Shoulder", 10)])[1]
     router.handle("start")
-    assert "Session done" in router.handle("shoulder 10")
+    assert "Stretch now" in router.handle("shoulder 10")
     # Task 14j: it stays open for stretching until "Finish session"
     assert workout(store).startswith("open|")
     router.handle("Finish session")

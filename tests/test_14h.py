@@ -276,12 +276,12 @@ def test_session_goes_back_to_exercises_with_sets_left_before_closing(store):
     nxt = turn(tool_use("show_exercise", {"exercise": "next"}))
     router = build(store, [report("Shoulder", 10, 10), nxt, nxt])[1]
     reply = router.handle("shoulder 10 10")
-    assert "Session done" not in reply
+    assert "Stretch now" not in reply
     assert store.get(f"flow:{DAY}") == "1" and router.pop_exercise()[1] == 1
     router.handle("skip")
     assert store.get(f"flow:{DAY}") == "2"
     done = router.handle("skip")
-    assert "Session done" in done and "Missing: Pulldown (0 of 2), Leg ext (0 of 2)" in done
+    assert "Session done" not in done and "Stretch now" in done and "Missing: Pulldown (0 of 2), Leg ext (0 of 2)" in done
 
 
 # (8) typos

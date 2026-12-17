@@ -96,7 +96,7 @@ def test_last_exercise_done_reminds_to_stretch_with_the_button(store):
     app = build(store, [report("Shoulder", 10)], tg)[0]
     say(app, "shoulder 10")
     text = tg.sent[-1][1]
-    assert "Session done" in text and "Stretch" in text
+    assert "Session done" not in text and "Stretch" in text
     assert "shoulder" in text.lower() and "quad" in text.lower()
     assert tg.markups[-1] == FINISH
     assert (store.get(f"workout:{DAY}") or "").startswith("open|")

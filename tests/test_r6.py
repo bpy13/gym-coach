@@ -45,7 +45,10 @@ def setup(store, root, replies, owner=OWNER):
 
 
 def build(feature="a chart of my body weight by week"):
-    return [tool_use("build_feature", {"build": feature, "reading": "he wants a weight chart"})]
+    """Two model turns: the first build_feature call shows the record (Task R12), the
+    second makes the request."""
+    call = {"build": feature, "reading": "he wants a weight chart"}
+    return [[tool_use("build_feature", call)], [tool_use("build_feature", call)]]
 
 
 def requests(root):
@@ -62,11 +65,11 @@ def test_the_coach_is_offered_build_and_refuse(store, tmp_path):
 
 
 def test_an_unsupported_request_gets_the_notice_and_one_request_file(store, tmp_path):
-    app, tg, _ = setup(store, tmp_path, [build(), "Sure, I will get that built."])
+    app, tg, _ = setup(store, tmp_path, [*build(), "Sure, I will get that built."])
     app.handle(Incoming(1, OWNER, text="show me a chart of my weight each week"))
-    assert tg.sent == [(OWNER, ("I can't do that yet. I'll build: a chart of my body weight by "
-                        "week. It may take a while; I'll message you when it's ready. I saved "
-                        "nothing for now."))]
+    assert tg.sent == [(OWNER, ("I can't do that yet (a chart of my body weight by week), so "
+                        "I've asked for it to be added. I'll message you when it's ready. "
+                        "Nothing is saved for now."))]
     files = requests(tmp_path)
     assert len(files) == 1
     record = json.loads(files[0].read_text(encoding="utf-8"))
@@ -77,7 +80,7 @@ def test_an_unsupported_request_gets_the_notice_and_one_request_file(store, tmp_
 
 
 def test_the_request_file_carries_the_last_chat_lines(store, tmp_path):
-    app, _, _ = setup(store, tmp_path, ["Hello.", build(), "ok"])
+    app, _, _ = setup(store, tmp_path, ["Hello.", *build(), "ok"])
     app.handle(Incoming(1, OWNER, text="morning"))
     app.handle(Incoming(2, OWNER, text="a weekly weight chart please"))
     recent = json.loads(requests(tmp_path)[0].read_text(encoding="utf-8"))["recent"]
@@ -95,33 +98,33 @@ def test_a_forbidden_request_is_refused_with_no_file(store, tmp_path):
     app, tg, _ = setup(store, tmp_path, [
         [tool_use("refuse_request", {"reason": "it would message other people"})], "No."])
     app.handle(Incoming(1, OWNER, text="text my trainer my sets every night"))
-    assert tg.sent == [(OWNER, ("I won't build that because it would message other people. "
-                        "I saved nothing."))]
+    assert tg.sent == [(OWNER, ("That's not something I can do for you here: it would message "
+                        "other people. Nothing has changed."))]
     assert requests(tmp_path) == []
 
 
 def test_the_fourth_build_in_a_day_is_held(store, tmp_path):
     replies = []
     for n in range(4):
-        replies += [build(f"feature {n}"), "ok"]
+        replies += [*build(f"feature {n}"), "ok"]
     app, tg, _ = setup(store, tmp_path, replies)
     for n in range(4):
         app.handle(Incoming(n, OWNER, text=f"please add feature {n}"))
     held = [json.loads(f.read_text(encoding="utf-8"))["held"] for f in requests(tmp_path)]
     assert sorted(held) == [False, False, False, True]
-    assert "waits until the orchestrator approves it" in tg.sent[-1][1]
-    assert all("I'll build" in text for _, text in tg.sent[:3])
+    assert "it waits for an OK" in tg.sent[-1][1]
+    assert all("asked for it to be added" in text for _, text in tg.sent[:3])
 
 
 def test_another_chat_never_builds(store, tmp_path):
-    app, tg, _ = setup(store, tmp_path, [build(), "Is that a set to log or a question?"])
+    app, tg, _ = setup(store, tmp_path, [*build(), "Is that a set to log or a question?"])
     app.handle(Incoming(1, STRANGER, text="add a weight chart"))
     assert tg.sent == [(STRANGER, "Is that a set to log or a question?")]
     assert requests(tmp_path) == []
 
 
 def test_the_paired_owner_counts_when_no_owner_is_set(store, tmp_path):
-    app, _, _ = setup(store, tmp_path, [build(), "ok"], owner=None)
+    app, _, _ = setup(store, tmp_path, [*build(), "ok"], owner=None)
     store.set("owner_id", str(OWNER))
     app.handle(Incoming(1, OWNER, text="add a weight chart"))
     assert len(requests(tmp_path)) == 1
